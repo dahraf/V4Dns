@@ -6,6 +6,17 @@ import (
 	"testing"
 )
 
+func TestNetworkManagerRunningOutput(t *testing.T) {
+	if !networkManagerRunning("running\n") {
+		t.Fatal("expected nmcli running status to be detected")
+	}
+	for _, output := range []string{"not running", "unknown", ""} {
+		if networkManagerRunning(output) {
+			t.Errorf("unexpected running status for %q", output)
+		}
+	}
+}
+
 func TestChooseResolverManager(t *testing.T) {
 	tests := []struct { name string; resolved, nm, resolvconf, symlink bool; target string; want ResolverManager }{
 		{"NetworkManager takes precedence", true, true, true, true, "/run/systemd/resolve/stub-resolv.conf", ResolverNetworkManager},

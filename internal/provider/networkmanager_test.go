@@ -87,9 +87,11 @@ type fakeNMRunner struct {
 	activeOutput string
 	properties   map[string]string
 	calls        [][]string
-	reapplyErr      error
-	reapplyFailures int
-	modifyErr       error
+	reapplyErr         error
+	reapplyFailures    int
+	modifyErr          error
+	modifyFailures     int
+	modifyAfterFirst   bool
 }
 
 func (f *fakeNMRunner) Run(_ context.Context, args ...string) (string, error) {
@@ -102,7 +104,11 @@ func (f *fakeNMRunner) Run(_ context.Context, args ...string) (string, error) {
 		return f.properties[args[1]], nil
 	}
 	if len(args) >= 6 && args[0] == "connection" && args[1] == "modify" {
-		if f.modifyErr != nil {
+		if f.modifyFailures > 0 {
+			f.modifyFailures--
+			if f.modifyAfterFirst && len(args) >= 6 {
+				f.properties[args[4]] = args[5]
+			}
 			return "", f.modifyErr
 		}
 		for i := 4; i+1 < len(args); i += 2 {
@@ -127,6 +133,8 @@ func newFakeNetworkManager(t *testing.T) (*networkManager, *fakeNMRunner) {
 		properties: map[string]string{
 			"ipv4.dns": "9.9.9.9",
 			"ipv6.dns": "2001:4860:4860::8844",
+			"ipv4.ignore-auto-dns": "yes",
+			"ipv6.ignore-auto-dns": "no",
 		},
 	}
 	manager := &networkManager{
@@ -135,6 +143,17 @@ func newFakeNetworkManager(t *testing.T) (*networkManager, *fakeNMRunner) {
 		verify: func(context.Context) error { return nil },
 	}
 	return manager, runner
+}
+
+func TestNetworkManagerInspectReportsDHCPDNSPolicy(t *testing.T) {
+	manager, _ := newFakeNetworkManager(t)
+	got, err := manager.inspect(context.Background(), "9a7f2c1e-1111-4222-8333-123456789abc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.IPv4IgnoreAutoDNS || got.IPv6IgnoreAutoDNS {
+		t.Fatalf("unexpected DHCP DNS policy: IPv4=%t IPv6=%t", got.IPv4IgnoreAutoDNS, got.IPv6IgnoreAutoDNS)
+	}
 }
 
 func TestNetworkManagerApplyAndRollbackRestoresDNS(t *testing.T) {
@@ -222,6 +241,23 @@ func TestNetworkManagerRefusesMultipleActiveConnections(t *testing.T) {
 	_, err := manager.inspect(context.Background(), "9a7f2c1e-1111-4222-8333-123456789abc")
 	if err == nil || !strings.Contains(err.Error(), "multi-connection") {
 		t.Fatalf("expected multi-connection safety refusal, got %v", err)
+	}
+}
+
+func TestNetworkManagerApplyRecoversPartialProfileModification(t *testing.T) {
+	manager, runner := newFakeNetworkManager(t)
+	runner.modifyErr = errors.New("simulated partial nmcli update")
+	runner.modifyFailures = 1
+	runner.modifyAfterFirst = true
+	err := manager.apply(context.Background(), "9a7f2c1e-1111-4222-8333-123456789abc", []string{"8.8.8.8"}, []string{"2001:4860:4860::8888"})
+	if err == nil || !strings.Contains(err.Error(), "original DNS settings were restored") {
+		t.Fatalf("expected partial profile update to be rolled back, got %v", err)
+	}
+	if runner.properties["ipv4.dns"] != "9.9.9.9" || runner.properties["ipv6.dns"] != "2001:4860:4860::8844" {
+		t.Fatalf("partial update left DNS properties changed: %#v", runner.properties)
+	}
+	if _, err := os.Stat(manager.statePath); !os.IsNotExist(err) {
+		t.Fatalf("rollback state should be removed after successful recovery, stat err=%v", err)
 	}
 }
 

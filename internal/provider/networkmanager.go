@@ -389,7 +389,9 @@ func parseNMList(value string) []string {
 		return nil
 	}
 	var values []string
-	for _, item := range strings.Split(value, ",") {
+	for _, item := range strings.FieldsFunc(value, func(r rune) bool {
+		return r == ',' || r == '\n' || r == '\r'
+	}) {
 		item = strings.TrimSpace(item)
 		if item != "" && item != "--" {
 			values = append(values, item)

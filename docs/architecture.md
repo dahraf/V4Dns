@@ -20,27 +20,50 @@ CLI input
   -> preview
   -> explicit confirmation
   -> provider preflight
-  -> backup + atomic write
-  -> native service reload/restart
+  -> backup + atomic or native-manager update
+  -> native device/service reconfiguration
   -> system resolver verification
   -> success OR guarded rollback
 ```
 
-## Provider model
+## Providers
+
+### systemd-resolved
+
+- Uses a dedicated drop-in under `/etc/systemd/resolved.conf.d/`.
+- Requires a verified systemd-resolved symlink for `/etc/resolv.conf`.
+- Refuses to write when NetworkManager is active.
+- Backs up the previous V4Dns-owned drop-in, restarts the resolver, verifies DNS, and supports guarded rollback.
+
+### NetworkManager
+
+- Uses `nmcli`; never edits keyfiles or NetworkManager global configuration directly.
+- Requires an explicit active connection UUID.
+- Initial support is limited to exactly one active Ethernet or Wi-Fi profile. Multiple active profiles are rejected to avoid changing VPN and split-DNS behavior without a complete route/DNS model.
+- Changes only `ipv4.dns` and, when requested and reachable, `ipv6.dns`.
+- Preserves DHCP DNS policy, DNS priorities, search domains, addressing, gateways, and routes.
+- Calls `nmcli device reapply`; it does not force connection reactivation. A failed reapply or system DNS verification triggers a guarded restore attempt.
+- Stores the previous DNS properties in a root-owned state file and refuses rollback if an administrator has changed the profile since V4Dns applied it.
+
+### Planned providers
+
+- resolvconf/openresolv: use native resolver update semantics and verify the owning network hook.
+- Static `resolv.conf`: explicit opt-in only, with manager ownership checks and immutable-file detection.
+
+## Provider contract
 
 Each provider should expose equivalent operations:
 
 - `Detect`: determine whether it owns the effective resolver path.
+- `Inspect`: report current settings and ownership boundaries without mutation.
 - `Plan`: produce a deterministic change plan without mutation.
-- `Apply`: validate preconditions, back up owned state, apply atomically, and verify.
-- `Rollback`: restore only when the current state still matches the state V4Dns applied.
+- `Apply`: validate preconditions, back up owned state, apply atomically/native-manager, and verify.
+- `Rollback`: restore only when current state still matches what V4Dns applied.
 - `Status`: report effective and configured resolver state separately where possible.
-
-The initial implementation contains the `systemd-resolved` provider. NetworkManager, resolvconf/openresolv, and static-file providers must be added independently and covered by fixture-based tests before being enabled.
 
 ## Portability
 
-The CLI is pure Go and can be cross-compiled for supported operating-system/CPU combinations. DNS provider behavior is currently Linux-specific. CPU portability does not imply that every operating system or resolver manager is supported.
+The CLI is pure Go and can be cross-compiled for supported operating-system/CPU combinations. Provider behavior is currently Linux-specific. CPU portability does not imply that every operating system or resolver manager is supported.
 
 ## Graphical interface decision
 

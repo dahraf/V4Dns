@@ -80,6 +80,21 @@ func runDoctor(args []string) error {
 	fmt.Printf("Current nameserver: %s\n", valueOr(strings.Join(snapshot.ResolvConfServers, ", "), "not detected"))
 	fmt.Printf("IPv6 default route: %t\n", snapshot.IPv6DefaultRoute)
 	fmt.Printf("Running as root:    %t\n", snapshot.IsRoot)
+	if snapshot.ResolverManager == system.ResolverSystemdResolved {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		links, err := provider.ResolvedPerLinkDNS(ctx)
+		if err != nil {
+			fmt.Printf("Per-link DNS:       unable to inspect: %v\n", err)
+		} else if len(links) == 0 {
+			fmt.Println("Per-link DNS:       none detected")
+		} else {
+			fmt.Println("Per-link DNS:")
+			for _, link := range links {
+				fmt.Printf("  %s\n", link)
+			}
+		}
+	}
 	if snapshot.ResolverManager == system.ResolverNetworkManager {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -133,7 +148,22 @@ func runPlan(args []string) error {
 		fmt.Println("Primary IPv4: 8.8.8.8, 1.1.1.1 (reachability checked during apply)")
 		fmt.Println("Fallback IPv4: 8.8.4.4, 1.0.0.1")
 		fmt.Println("IPv6 resolvers: included only when direct DNS probes succeed")
-		fmt.Println("Safety: managed drop-in, timestamped backup, DNS verification, automatic rollback")
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		links, inspectErr := provider.ResolvedPerLinkDNS(ctx)
+		if inspectErr != nil {
+			return fmt.Errorf("cannot inspect per-link DNS: %w", inspectErr)
+		}
+		if len(links) > 0 {
+			fmt.Println("Per-link DNS detected:")
+			for _, link := range links {
+				fmt.Printf("  %s\n", link)
+			}
+			fmt.Println("Apply is blocked while per-link DNS is active; global DNS would coexist with these servers.")
+		} else {
+			fmt.Println("Per-link DNS: none detected")
+			fmt.Println("Safety: managed drop-in, timestamped backup, DNS verification, automatic rollback")
+		}
 		return nil
 	case system.ResolverNetworkManager:
 		if *connectionUUID == "" {

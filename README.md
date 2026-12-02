@@ -25,7 +25,7 @@ V4Dns is a small Go-based host utility designed to detect the active DNS stack, 
 | JSON diagnostics | Implemented (`doctor --json`) |
 | DNS plan preview | Implemented for supported providers |
 | Direct IPv4/IPv6 DNS reachability probe | Implemented |
-| `systemd-resolved` managed drop-in | Implemented; guarded backup, verification and rollback |
+| `systemd-resolved` managed drop-in | Implemented; guarded backup, verification and rollback |\n| systemd-resolved per-link DNS inspection | Implemented; apply is blocked when per-link DNS exists |
 | NetworkManager profile provider | Implemented for exactly one active non-loopback Ethernet/Wi-Fi connection |
 | NetworkManager DHCP DNS policy | Preserved; `ignore-auto-dns` and DNS priority are not modified |
 | NetworkManager profile rollback | Implemented with conflict detection |
@@ -99,16 +99,16 @@ The current `systemd-resolved` provider:
 1. Requires root, an active `systemd-resolved` service, and an `/etc/resolv.conf` symlink pointing into `/systemd/resolve/`.
 2. Refuses to run when NetworkManager is active, because per-connection DNS can take precedence over global resolver settings.
 3. Writes only `/etc/systemd/resolved.conf.d/60-v4dns.conf`.
-4. Refuses to overwrite that path if it exists and is not marked as V4Dns-managed.
-5. Saves a timestamped backup and rollback state under `/var/lib/v4dns/`.
-6. Restarts `systemd-resolved`, verifies a system DNS lookup, and attempts automatic rollback if verification fails.
-7. Checks that the managed file has not changed since V4Dns applied it before manual rollback.
+5. Refuses to overwrite that path if it exists and is not marked as V4Dns-managed.
+6. Saves a timestamped backup and rollback state under `/var/lib/v4dns/`.
+7. Restarts `systemd-resolved`, verifies a system DNS lookup, and attempts automatic rollback if verification fails.
+8. Checks that the managed file has not changed since V4Dns applied it before manual rollback.
 
 For `systemd-resolved`, `DNS=` configures global DNS servers that are used alongside suitable per-link DNS servers. `FallbackDNS=` is used only when no other DNS server information is known; it is **not** a conventional failover list that is automatically tried whenever a primary server stops responding. See the [official systemd resolved.conf documentation](https://www.freedesktop.org/software/systemd/man/latest/resolved.conf.html).
 
 ## Safety boundaries
 
-V4Dns does **not** edit Netplan, Cloud-init, NetworkManager global configuration, `/etc/resolv.conf`, firewall rules, VPN configuration, or Hiddify panel settings. Unsupported or ambiguous resolver ownership results in a refusal to apply changes.
+V4Dns does **not** edit Netplan, Cloud-init, NetworkManager global configuration, `/etc/resolv.conf`, firewall rules, VPN configuration, or Hiddify panel settings. Unsupported or ambiguous resolver ownership results in a refusal to apply changes. Hosts with active per-link DNS need a dedicated network-manager provider or an administrator-reviewed change to the owning network configuration; V4Dns will not silently combine those resolvers with global DNS.
 
 ## Architecture
 

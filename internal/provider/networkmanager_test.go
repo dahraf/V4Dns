@@ -87,8 +87,9 @@ type fakeNMRunner struct {
 	activeOutput string
 	properties   map[string]string
 	calls        [][]string
-	reapplyErr   error
-	modifyErr    error
+	reapplyErr      error
+	reapplyFailures int
+	modifyErr       error
 }
 
 func (f *fakeNMRunner) Run(_ context.Context, args ...string) (string, error) {
@@ -110,7 +111,11 @@ func (f *fakeNMRunner) Run(_ context.Context, args ...string) (string, error) {
 		return "success", nil
 	}
 	if len(args) >= 3 && args[0] == "device" && args[1] == "reapply" {
-		return "", f.reapplyErr
+		if f.reapplyFailures > 0 {
+			f.reapplyFailures--
+			return "", f.reapplyErr
+		}
+		return "reapplied", nil
 	}
 	return "", errors.New("unexpected fake nmcli command: " + joined)
 }
@@ -199,6 +204,7 @@ func TestNetworkManagerRefusesMultipleActiveConnections(t *testing.T) {
 func TestNetworkManagerApplyRollsBackWhenDeviceReapplyFails(t *testing.T) {
 	manager, runner := newFakeNetworkManager(t)
 	runner.reapplyErr = errors.New("reapply unsupported")
+	runner.reapplyFailures = 1
 	err := manager.apply(context.Background(), "9a7f2c1e-1111-4222-8333-123456789abc", []string{"8.8.8.8"}, nil)
 	if err == nil || !strings.Contains(err.Error(), "original DNS settings were restored") {
 		t.Fatalf("expected apply failure with automatic rollback, got %v", err)

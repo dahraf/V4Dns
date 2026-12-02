@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"reflect"
 	"crypto/sha256"
 	"encoding/hex"
 	"os"
@@ -45,4 +46,23 @@ func TestRestoreStateFileRemovesNewManagedDropIn(t *testing.T) {
 	st := state{Version: 1, TargetPath: target, PreviousExists: false, AppliedSHA256: hex.EncodeToString(sum[:])}
 	if err := restoreStateFile(st); err != nil { t.Fatal(err) }
 	if _, err := os.Stat(target); !os.IsNotExist(err) { t.Fatalf("expected managed file to be removed, stat err=%v", err) }
+}
+
+
+func TestParseResolvedPerLinkDNS(t *testing.T) {
+	input := "Global: 8.8.8.8 1.1.1.1\n" +
+		"Link 2 (ens3): 192.0.2.53 192.0.2.54\n" +
+		"Link 3 (lo):\n"
+	got := parseResolvedPerLinkDNS(input)
+	want := []string{"Link 2 (ens3): 192.0.2.53 192.0.2.54"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %#v, want %#v", got, want)
+	}
+}
+
+func TestParseResolvedPerLinkDNSAllowsGlobalOnly(t *testing.T) {
+	input := "Global: 8.8.8.8 1.1.1.1\nLink 2 (ens3):\n"
+	if got := parseResolvedPerLinkDNS(input); len(got) != 0 {
+		t.Fatalf("expected no per-link DNS, got %#v", got)
+	}
 }

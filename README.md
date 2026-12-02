@@ -98,7 +98,8 @@ The current `systemd-resolved` provider:
 
 1. Requires root, an active `systemd-resolved` service, and an `/etc/resolv.conf` symlink pointing into `/systemd/resolve/`.
 2. Refuses to run when NetworkManager is active, because per-connection DNS can take precedence over global resolver settings.
-3. Writes only `/etc/systemd/resolved.conf.d/60-v4dns.conf`.
+3. Inspects `resolvectl dns` and refuses to apply global DNS while any per-link DNS servers are active or cannot be inspected. This is intentional: systemd-resolved can send queries to global and suitable per-link DNS servers in parallel.
+4. Writes only `/etc/systemd/resolved.conf.d/60-v4dns.conf`.
 5. Refuses to overwrite that path if it exists and is not marked as V4Dns-managed.
 6. Saves a timestamped backup and rollback state under `/var/lib/v4dns/`.
 7. Restarts `systemd-resolved`, verifies a system DNS lookup, and attempts automatic rollback if verification fails.

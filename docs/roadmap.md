@@ -8,7 +8,7 @@
 - [x] Direct IPv4/IPv6 DNS probes
 - [x] Guarded systemd-resolved provider
 - [x] Backups, verification, automatic/manual rollback
-- [x] Constrained NetworkManager provider for a single active Ethernet/Wi-Fi profile
+- [x] Constrained NetworkManager provider for a single active non-loopback Ethernet/Wi-Fi profile
 - [x] NetworkManager state backup and guarded rollback
 - [ ] Add integration verification on clean Ubuntu and Debian VMs
 - [ ] Verify NetworkManager behavior on a disposable VM, including DHCP DNS interaction
@@ -16,7 +16,7 @@
 
 ## Phase 2 — Resolver coverage
 
-- [ ] Improve resolver-manager ownership detection and systemd-networkd diagnostics
+- [x] Detect NetworkManager through nmcli on non-systemd hosts\n- [ ] Improve resolver-manager ownership detection and systemd-networkd diagnostics
 - [ ] resolvconf/openresolv provider
 - [ ] Explicit static `/etc/resolv.conf` provider with immutable-file checks
 - [ ] Add safe support for multiple NetworkManager connections only after route and split-DNS modeling

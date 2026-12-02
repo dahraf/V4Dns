@@ -192,6 +192,30 @@ func TestNetworkManagerRollbackRefusesLaterAdminChanges(t *testing.T) {
 	}
 }
 
+func TestNetworkManagerRestoreHandlesPartiallyAppliedDNSProperties(t *testing.T) {
+	manager, runner := newFakeNetworkManager(t)
+	uuid := "9a7f2c1e-1111-4222-8333-123456789abc"
+	st := networkManagerState{
+		Version: 1,
+		Connection: NMConnection{UUID: uuid, Device: "ens3"},
+		PreviousIPv4: []string{"9.9.9.9"},
+		PreviousIPv6: []string{"2001:4860:4860::8844"},
+		AppliedIPv4: []string{"8.8.8.8"},
+		AppliedIPv6: []string{"2001:4860:4860::8888"},
+		ChangedIPv6: true,
+		Phase: "applying",
+	}
+	runner.properties["ipv4.dns"] = "8.8.8.8"
+	// Simulate a partial native-manager update: IPv4 changed, IPv6 did not.
+	runner.properties["ipv6.dns"] = "2001:4860:4860::8844"
+	if err := manager.restoreProfile(context.Background(), st); err != nil {
+		t.Fatal(err)
+	}
+	if runner.properties["ipv4.dns"] != "9.9.9.9" || runner.properties["ipv6.dns"] != "2001:4860:4860::8844" {
+		t.Fatalf("partial update was not restored safely: %#v", runner.properties)
+	}
+}
+
 func TestNetworkManagerRefusesMultipleActiveConnections(t *testing.T) {
 	manager, _ := newFakeNetworkManager(t)
 	manager.runner.(*fakeNMRunner).activeOutput += "9a7f2c1e-1111-4222-8333-123456789abd:VPN:vpn:tun0\n"

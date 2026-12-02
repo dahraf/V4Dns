@@ -48,6 +48,7 @@ go run ./cmd/v4dns doctor
 Build a local binary:
 
 ```bash
+mkdir -p ./bin
 go build -o ./bin/v4dns ./cmd/v4dns
 ./bin/v4dns doctor
 ```

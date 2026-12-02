@@ -65,6 +65,8 @@ v4dns version
 
 `apply` is preview-only unless `--yes` is explicitly supplied. The current provider uses Google and Cloudflare DNS over the host's normal resolver transport. IPv6 resolvers are included only when direct DNS probes succeed; `--ipv6 off` disables IPv6 resolver entries, while `--ipv6 on` requires confirmed IPv6 DNS reachability.
 
+For `systemd-resolved`, `DNS=` configures global DNS servers that are used alongside suitable per-link DNS servers. `FallbackDNS=` is used only when no other DNS server information is known; it is **not** a conventional failover list that is automatically tried whenever a primary server stops responding. See the [official systemd resolved.conf documentation](https://www.freedesktop.org/software/systemd/man/latest/resolved.conf.html).
+
 ### Safety boundaries
 
 The current `systemd-resolved` provider:

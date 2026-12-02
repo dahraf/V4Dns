@@ -59,6 +59,13 @@ func ApplySystemdResolved(ctx context.Context, opts ApplyOptions) error {
 	if !strings.Contains(link, "/systemd/resolve/") {
 		return fmt.Errorf("/etc/resolv.conf points to %q, not systemd-resolved; refusing to change an inactive resolver", link)
 	}
+	perLinkDNS, err := ResolvedPerLinkDNS(ctx)
+	if err != nil {
+		return fmt.Errorf("cannot inspect systemd-resolved per-link DNS; refusing to apply global DNS settings: %w", err)
+	}
+	if len(perLinkDNS) > 0 {
+		return fmt.Errorf("per-link DNS servers are active (%s); global DNS would coexist with them. No changes were made. Configure the owning network manager or remove the per-link DNS source first", strings.Join(perLinkDNS, "; "))
+	}
 
 	if err := os.MkdirAll(filepath.Dir(ResolvedDropIn), 0755); err != nil {
 		return fmt.Errorf("create systemd drop-in directory: %w", err)
@@ -182,6 +189,34 @@ func restoreStateFile(st state) error {
 		}
 	}
 	return nil
+}
+
+// ResolvedPerLinkDNS reports DNS servers currently assigned to individual
+// links. Global DNS settings are sent alongside suitable per-link servers,
+// so the provider refuses to apply a global-only profile while these exist.
+func ResolvedPerLinkDNS(ctx context.Context) ([]string, error) {
+	cmd := exec.CommandContext(ctx, "resolvectl", "dns")
+	cmd.Env = append(os.Environ(), "LC_ALL=C", "LANG=C")
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		return nil, fmt.Errorf("resolvectl dns: %w (%s)", err, strings.TrimSpace(string(output)))
+	}
+	return parseResolvedPerLinkDNS(string(output)), nil
+}
+
+func parseResolvedPerLinkDNS(output string) []string {
+	var links []string
+	for _, line := range strings.Split(output, "\n") {
+		line = strings.TrimSpace(line)
+		if !strings.HasPrefix(line, "Link ") {
+			continue
+		}
+		_, servers, ok := strings.Cut(line, ":")
+		if ok && strings.TrimSpace(servers) != "" {
+			links = append(links, line)
+		}
+	}
+	return links
 }
 
 func verifySystemDNS(ctx context.Context) error {

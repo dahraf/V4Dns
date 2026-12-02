@@ -44,6 +44,19 @@ func TestParseNMList(t *testing.T) {
 	}
 }
 
+func TestParseNMBool(t *testing.T) {
+	for _, value := range []string{"yes", "true", "on", "1"} {
+		if !parseNMBool(value) {
+			t.Errorf("parseNMBool(%q) should be true", value)
+		}
+	}
+	for _, value := range []string{"no", "false", "off", "", "--"} {
+		if parseNMBool(value) {
+			t.Errorf("parseNMBool(%q) should be false", value)
+		}
+	}
+}
+
 func TestValidateConnectionUUID(t *testing.T) {
 	if err := validateConnectionUUID("9a7f2c1e-1111-4222-8333-123456789abc"); err != nil {
 		t.Fatalf("valid UUID rejected: %v", err)

@@ -39,7 +39,7 @@ CLI input
 
 - Uses `nmcli`; never edits keyfiles or NetworkManager global configuration directly.
 - Requires an explicit active connection UUID.
-- Initial support is limited to exactly one active Ethernet or Wi-Fi profile. Multiple active profiles are rejected to avoid changing VPN and split-DNS behavior without a complete route/DNS model.
+- Initial support is limited to exactly one active non-loopback Ethernet or Wi-Fi profile. Loopback entries are ignored; multiple other active profiles are rejected to avoid changing VPN and split-DNS behavior without a complete route/DNS model. NetworkManager is detected through `nmcli general` where available, including hosts that do not use systemd.
 - Changes only `ipv4.dns` and, when requested and reachable, `ipv6.dns`.
 - Preserves DHCP DNS policy, DNS priorities, search domains, addressing, gateways, and routes.
 - Calls `nmcli device reapply`; it does not force connection reactivation. A failed reapply or system DNS verification triggers a guarded restore attempt.

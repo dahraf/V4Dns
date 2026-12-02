@@ -1,22 +1,25 @@
 # Roadmap
 
-## Phase 1 — Safe core (in progress)
+## Phase 1 — Safe core
 
 - [x] Go CLI and cross-compile-friendly layout
 - [x] Read-only host and resolver detection
 - [x] DNS profiles and configuration preview
-- [x] Direct IPv4/IPv6 resolver probes
+- [x] Direct IPv4/IPv6 DNS probes
 - [x] Guarded systemd-resolved provider
 - [x] Backups, verification, automatic/manual rollback
-- [ ] Run integration verification on clean Ubuntu and Debian VMs
+- [x] Constrained NetworkManager provider for a single active Ethernet/Wi-Fi profile
+- [x] NetworkManager state backup and guarded rollback
+- [ ] Add integration verification on clean Ubuntu and Debian VMs
+- [ ] Verify NetworkManager behavior on a disposable VM, including DHCP DNS interaction
 - [ ] Publish first tagged release with checksums and signed provenance
 
 ## Phase 2 — Resolver coverage
 
-- [ ] NetworkManager provider with per-connection ownership detection
+- [ ] Improve resolver-manager ownership detection and systemd-networkd diagnostics
 - [ ] resolvconf/openresolv provider
 - [ ] Explicit static `/etc/resolv.conf` provider with immutable-file checks
-- [ ] Additional init/service-manager support where required
+- [ ] Add safe support for multiple NetworkManager connections only after route and split-DNS modeling
 - [ ] Support matrix validated on representative distributions
 
 ## Phase 3 — Distribution and operations

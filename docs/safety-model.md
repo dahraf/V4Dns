@@ -13,6 +13,7 @@
 ## Controls
 
 - Read-only detection before provider selection.
+- Inspect systemd-resolved per-link DNS and refuse global-only changes when link-specific resolvers are active or cannot be inspected.
 - No mutation for unknown or unsupported resolver ownership.
 - Direct DNS query probes rather than relying on an IP route or UDP dial alone.
 - IPv6 resolver entries are omitted unless direct IPv6 DNS probes succeed.

@@ -4,7 +4,7 @@
 
 V4Dns is a small Go-based host utility designed to detect the active DNS stack, select a compatible configuration provider, validate resolver reachability, apply changes transactionally, and roll back when verification fails.
 
-> **Development status:** early development. The first implementation supports read-only host inspection and a guarded `systemd-resolved` provider. NetworkManager, resolvconf/openresolv, and direct `resolv.conf` management are detected but intentionally not modified yet.
+> **Development status:** early development. Writable providers are available for `systemd-resolved` and a deliberately constrained NetworkManager mode. `resolvconf/openresolv` and direct `resolv.conf` management are detected but not modified.
 
 ## Goals
 
@@ -23,12 +23,12 @@ V4Dns is a small Go-based host utility designed to detect the active DNS stack, 
 |---|---|
 | `doctor` host inspection | Implemented |
 | JSON diagnostics | Implemented (`doctor --json`) |
-| DNS plan preview | Implemented for `systemd-resolved` |
-| IPv4 DNS reachability probe | Implemented |
-| IPv6 DNS reachability probe and automatic inclusion | Implemented in apply planning |
-| `systemd-resolved` managed drop-in | Implemented; requires root and an active systemd-resolved symlink |
-| Backup and guarded rollback | Implemented for the managed drop-in |
-| NetworkManager provider | Detected; not yet modified |
+| DNS plan preview | Implemented for supported providers |
+| Direct IPv4/IPv6 DNS reachability probe | Implemented |
+| `systemd-resolved` managed drop-in | Implemented; guarded backup, verification and rollback |
+| NetworkManager profile provider | Implemented for exactly one active Ethernet/Wi-Fi connection |
+| NetworkManager DHCP DNS policy | Preserved; `ignore-auto-dns` and DNS priority are not modified |
+| NetworkManager profile rollback | Implemented with conflict detection |
 | resolvconf/openresolv provider | Detected; not yet modified |
 | Static `/etc/resolv.conf` provider | Detected; not yet modified |
 | One-line installer and signed release verification | Planned; do not pipe an unverified installer into a root shell |
@@ -58,17 +58,41 @@ go build -o ./bin/v4dns ./cmd/v4dns
 ```text
 v4dns doctor [--json]
 v4dns plan [--ipv6 auto|on|off]
+v4dns plan --connection UUID
 v4dns apply [--ipv6 auto|on|off]
 v4dns apply --yes [--ipv6 auto|on|off]
+v4dns apply --connection UUID --yes [--ipv6 auto|on|off]
 v4dns rollback
 v4dns version
 ```
 
-`apply` is preview-only unless `--yes` is explicitly supplied. The current provider uses Google and Cloudflare DNS over the host's normal resolver transport. IPv6 resolvers are included only when direct DNS probes succeed; `--ipv6 off` disables IPv6 resolver entries, while `--ipv6 on` requires confirmed IPv6 DNS reachability.
+`apply` is preview-only unless `--yes` is explicitly supplied. The default profile uses Google and Cloudflare DNS. IPv6 resolvers are included only when a direct DNS query succeeds and an IPv6 default route is detected. `--ipv6 off` disables IPv6 resolver entries for systemd-resolved; for NetworkManager it leaves the existing IPv6 DNS property unchanged. `--ipv6 on` requires confirmed IPv6 DNS reachability.
 
-For `systemd-resolved`, `DNS=` configures global DNS servers that are used alongside suitable per-link DNS servers. `FallbackDNS=` is used only when no other DNS server information is known; it is **not** a conventional failover list that is automatically tried whenever a primary server stops responding. See the [official systemd resolved.conf documentation](https://www.freedesktop.org/software/systemd/man/latest/resolved.conf.html).
+## NetworkManager
 
-### Safety boundaries
+The NetworkManager provider is intentionally conservative:
+
+1. Run `v4dns doctor` and copy the active connection UUID.
+2. Inspect the exact profile before applying:
+   ```bash
+   v4dns plan --connection YOUR-CONNECTION-UUID
+   ```
+3. Preview the changes, then explicitly apply:
+   ```bash
+   sudo v4dns apply --connection YOUR-CONNECTION-UUID --yes
+   ```
+4. Restore the previous DNS properties if needed:
+   ```bash
+   sudo v4dns rollback
+   ```
+
+The provider currently refuses to modify a host with multiple active NetworkManager connections, a VPN connection, or a connection type other than Ethernet/Wi-Fi. This avoids silently changing split-DNS or VPN resolver behavior. It updates only the selected profile's `ipv4.dns` and, when IPv6 probes succeed, `ipv6.dns`. It does not change `ignore-auto-dns`, DNS priorities, search domains, addresses, gateways, routes, or the active connection itself.
+
+When `ignore-auto-dns` is false, DNS servers supplied by DHCP may remain active alongside the manually configured resolvers. The tool reports this in the preview; it does not silently disable DHCP-provided DNS. The provider asks NetworkManager to reapply the active device. If reapply or post-change DNS verification fails, it attempts to restore the previous DNS properties. It does not automatically reactivate the connection, because doing so can interrupt remote access.
+
+NetworkManager documents `nmcli connection modify` for profile properties and `nmcli device reapply` for applying changes to an active device. Some settings cannot be reapplied while connected; V4Dns treats a failed reapply as a failure and attempts rollback rather than forcing a reconnect. See the [NetworkManager nmcli reference](https://networkmanager.pages.freedesktop.org/NetworkManager/NetworkManager/nmcli.html) and [connection DNS settings](https://networkmanager.pages.freedesktop.org/NetworkManager/NetworkManager/nm-settings-nmcli.html).
+
+## systemd-resolved
 
 The current `systemd-resolved` provider:
 
@@ -78,9 +102,13 @@ The current `systemd-resolved` provider:
 4. Refuses to overwrite that path if it exists and is not marked as V4Dns-managed.
 5. Saves a timestamped backup and rollback state under `/var/lib/v4dns/`.
 6. Restarts `systemd-resolved`, verifies a system DNS lookup, and attempts automatic rollback if verification fails.
-7. Checks that the managed file has not changed since apply before a manual rollback can overwrite or remove it.
+7. Checks that the managed file has not changed since V4Dns applied it before manual rollback.
 
-V4Dns does **not** edit Netplan, Cloud-init, NetworkManager profiles, `/etc/resolv.conf`, firewall rules, VPN configuration, or Hiddify panel settings.
+For `systemd-resolved`, `DNS=` configures global DNS servers that are used alongside suitable per-link DNS servers. `FallbackDNS=` is used only when no other DNS server information is known; it is **not** a conventional failover list that is automatically tried whenever a primary server stops responding. See the [official systemd resolved.conf documentation](https://www.freedesktop.org/software/systemd/man/latest/resolved.conf.html).
+
+## Safety boundaries
+
+V4Dns does **not** edit Netplan, Cloud-init, NetworkManager global configuration, `/etc/resolv.conf`, firewall rules, VPN configuration, or Hiddify panel settings. Unsupported or ambiguous resolver ownership results in a refusal to apply changes.
 
 ## Architecture
 
@@ -89,9 +117,9 @@ CLI
  ├─ doctor / plan / apply / rollback
  ├─ Host detection (OS, architecture, init, resolver manager)
  ├─ Policy and DNS profiles
- └─ Provider interface (incremental implementation)
-     ├─ systemd-resolved  [current]
-     ├─ NetworkManager    [planned]
+ └─ Providers
+     ├─ systemd-resolved  [supported]
+     ├─ NetworkManager    [constrained support]
      ├─ resolvconf        [planned]
      └─ static resolv.conf [planned, explicit opt-in only]
 ```

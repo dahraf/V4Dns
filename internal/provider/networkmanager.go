@@ -27,8 +27,10 @@ type NMConnection struct {
 
 type NMProfile struct {
 	NMConnection
-	IPv4DNS []string
-	IPv6DNS []string
+	IPv4DNS            []string
+	IPv6DNS            []string
+	IPv4IgnoreAutoDNS  bool
+	IPv6IgnoreAutoDNS  bool
 }
 
 type nmCommandRunner interface {
@@ -141,10 +143,20 @@ func (m *networkManager) inspect(ctx context.Context, uuid string) (NMProfile, e
 	if err != nil {
 		return NMProfile{}, err
 	}
+	ipv4Ignore, err := m.readProperty(ctx, uuid, "ipv4.ignore-auto-dns")
+	if err != nil {
+		return NMProfile{}, err
+	}
+	ipv6Ignore, err := m.readProperty(ctx, uuid, "ipv6.ignore-auto-dns")
+	if err != nil {
+		return NMProfile{}, err
+	}
 	return NMProfile{
-		NMConnection: *selected,
-		IPv4DNS:      parseNMList(ipv4DNS),
-		IPv6DNS:      parseNMList(ipv6DNS),
+		NMConnection:      *selected,
+		IPv4DNS:           parseNMList(ipv4DNS),
+		IPv6DNS:           parseNMList(ipv6DNS),
+		IPv4IgnoreAutoDNS: parseNMBool(ipv4Ignore),
+		IPv6IgnoreAutoDNS: parseNMBool(ipv6Ignore),
 	}, nil
 }
 
@@ -342,6 +354,15 @@ func splitNMCLIFields(line string) ([]string, error) {
 	}
 	fields = append(fields, current.String())
 	return fields, nil
+}
+
+func parseNMBool(value string) bool {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "yes", "true", "on", "1":
+		return true
+	default:
+		return false
+	}
 }
 
 func parseNMList(value string) []string {

@@ -48,7 +48,7 @@ func Detect(root string) (Snapshot, error) {
 	isLink := linkErr == nil
 	servers := parseResolvConf(resolvPath)
 	resolvedActive := root == "/" && commandActive("systemd-resolved")
-	nmActive := root == "/" && commandActive("NetworkManager")
+	nmActive := root == "/" && networkManagerIsActive()
 	resolvconfPresent := root == "/" && commandExists("resolvconf")
 	manager := chooseResolverManager(resolvedActive, nmActive, resolvconfPresent, isLink, linkTarget)
 
@@ -125,6 +125,21 @@ func hasIPv6DefaultRoute(path string) bool {
 		}
 	}
 	return false
+}
+
+func networkManagerRunning(output string) bool {
+	return strings.EqualFold(strings.TrimSpace(output), "running")
+}
+
+func networkManagerIsActive() bool {
+	if commandExists("nmcli") {
+		cmd := exec.Command("nmcli", "-t", "-f", "RUNNING", "general")
+		cmd.Env = append(os.Environ(), "LC_ALL=C", "LANG=C")
+		if output, err := cmd.Output(); err == nil && networkManagerRunning(string(output)) {
+			return true
+		}
+	}
+	return commandActive("NetworkManager")
 }
 
 func commandActive(service string) bool {

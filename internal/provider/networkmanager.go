@@ -195,8 +195,15 @@ func (m *networkManager) apply(ctx context.Context, uuid string, ipv4, ipv6 []st
 	}
 
 	if err := m.modifyDNS(ctx, st.Connection.UUID, st.AppliedIPv4, st.AppliedIPv6, st.ChangedIPv6); err != nil {
+		restoreErr := m.restoreProfile(ctx, st)
+		if restoreErr != nil {
+			return fmt.Errorf("modify NetworkManager profile failed: %v; partial-change recovery failed: %w; rollback state retained at %s", err, restoreErr, m.statePath)
+		}
+		if _, reapplyErr := m.runner.Run(ctx, "device", "reapply", st.Connection.Device); reapplyErr != nil {
+			return fmt.Errorf("modify NetworkManager profile failed: %v; original DNS properties were restored but device reapply failed: %w; rollback state retained at %s", err, reapplyErr, m.statePath)
+		}
 		_ = os.Remove(m.statePath)
-		return fmt.Errorf("modify NetworkManager profile: %w", err)
+		return fmt.Errorf("modify NetworkManager profile failed; original DNS settings were restored: %w", err)
 	}
 	st.Phase = "applied"
 	if err := m.writeState(st); err != nil {
@@ -260,6 +267,9 @@ func (m *networkManager) restoreProfile(ctx context.Context, st networkManagerSt
 		return err
 	}
 	current4 := parseNMList(current4Raw)
+	if !equalStrings(current4, st.PreviousIPv4) && !equalStrings(current4, st.AppliedIPv4) {
+		return errors.New("NetworkManager IPv4 DNS changed after V4Dns applied it; refusing to overwrite newer administrator changes")
+	}
 	current6 := []string(nil)
 	if st.ChangedIPv6 {
 		current6Raw, err := m.readProperty(ctx, st.Connection.UUID, "ipv6.dns")
@@ -267,15 +277,13 @@ func (m *networkManager) restoreProfile(ctx context.Context, st networkManagerSt
 			return err
 		}
 		current6 = parseNMList(current6Raw)
+		if !equalStrings(current6, st.PreviousIPv6) && !equalStrings(current6, st.AppliedIPv6) {
+			return errors.New("NetworkManager IPv6 DNS changed after V4Dns applied it; refusing to overwrite newer administrator changes")
+		}
 	}
-
 	isPrevious := equalStrings(current4, st.PreviousIPv4) && (!st.ChangedIPv6 || equalStrings(current6, st.PreviousIPv6))
-	isApplied := equalStrings(current4, st.AppliedIPv4) && (!st.ChangedIPv6 || equalStrings(current6, st.AppliedIPv6))
 	if isPrevious {
 		return nil
-	}
-	if !isApplied {
-		return errors.New("NetworkManager DNS settings changed after V4Dns applied them; refusing to overwrite newer administrator changes")
 	}
 	return m.modifyDNS(ctx, st.Connection.UUID, st.PreviousIPv4, st.PreviousIPv6, st.ChangedIPv6)
 }

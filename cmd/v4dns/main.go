@@ -133,15 +133,18 @@ func runApply(args []string) error {
 	if snapshot.ResolverManager != system.ResolverSystemdResolved {
 		return fmt.Errorf("detected DNS manager %q; the current release safely applies only to systemd-resolved hosts. No changes were made", snapshot.ResolverManager)
 	}
+	if *yes && !*dryRun && !snapshot.IsRoot {
+		return errors.New("apply requires root; rerun with sudo v4dns apply --yes")
+	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
+	probeCtx, probeCancel := context.WithTimeout(context.Background(), 35*time.Second)
+	defer probeCancel()
 	p := profile.Default()
-	p.IPv4 = provider.ReachableResolvers(ctx, p.IPv4)
+	p.IPv4 = provider.ReachableResolvers(probeCtx, p.IPv4)
 	if len(p.IPv4) == 0 {
 		return errors.New("neither primary IPv4 DNS resolver responded; refusing to change DNS")
 	}
-	p.FallbackIPv4 = provider.ReachableResolvers(ctx, p.FallbackIPv4)
+	p.FallbackIPv4 = provider.ReachableResolvers(probeCtx, p.FallbackIPv4)
 	if len(p.FallbackIPv4) == 0 {
 		p.FallbackIPv4 = append([]string{}, p.IPv4...)
 	}
@@ -153,9 +156,9 @@ func runApply(args []string) error {
 				return errors.New("IPv6 was forced on but no IPv6 default route was detected; refusing to apply")
 			}
 		} else {
-			p.IPv6 = provider.ReachableResolvers(ctx, p.IPv6)
+			p.IPv6 = provider.ReachableResolvers(probeCtx, p.IPv6)
 			if len(p.IPv6) > 0 {
-				p.FallbackIPv6 = provider.ReachableResolvers(ctx, p.FallbackIPv6)
+				p.FallbackIPv6 = provider.ReachableResolvers(probeCtx, p.FallbackIPv6)
 				if len(p.FallbackIPv6) == 0 {
 					p.FallbackIPv6 = append([]string{}, p.IPv6...)
 				}
@@ -184,7 +187,9 @@ func runApply(args []string) error {
 		fmt.Println("Preview only. To apply after reviewing, run: sudo v4dns apply --yes")
 		return nil
 	}
-	if err := provider.ApplySystemdResolved(ctx, provider.ApplyOptions{Config: config}); err != nil {
+	applyCtx, applyCancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer applyCancel()
+	if err := provider.ApplySystemdResolved(applyCtx, provider.ApplyOptions{Config: config}); err != nil {
 		return err
 	}
 	fmt.Println("DNS configuration applied and system resolver verification passed.")
@@ -198,7 +203,6 @@ func validateIPv6Mode(mode string) error {
 	}
 	return nil
 }
-
 func valueOr(value, fallback string) string {
 	if strings.TrimSpace(value) == "" {
 		return fallback

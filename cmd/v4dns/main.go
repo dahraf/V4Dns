@@ -87,11 +87,16 @@ func runDoctor(args []string) error {
 		if err != nil {
 			fmt.Printf("NetworkManager profiles: unable to inspect: %v\n", err)
 		} else {
-			fmt.Println("Active NetworkManager connections:")
+			fmt.Println("Active non-loopback NetworkManager connections:")
+			shown := 0
 			for _, connection := range connections {
+				if strings.EqualFold(connection.Type, "loopback") || strings.EqualFold(connection.Device, "lo") {
+					continue
+				}
 				fmt.Printf("  UUID: %s | Name: %s | Type: %s | Device: %s\n", connection.UUID, connection.Name, connection.Type, valueOr(connection.Device, "none"))
+				shown++
 			}
-			if len(connections) == 0 {
+			if shown == 0 {
 				fmt.Println("  none")
 			}
 		}

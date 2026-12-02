@@ -1,0 +1,49 @@
+package profile
+
+import (
+	"fmt"
+	"strings"
+)
+
+// DNSProfile describes the resolver addresses V4Dns may configure.
+// IPv6 servers are included only after a successful direct connectivity probe.
+type DNSProfile struct {
+	Name         string
+	IPv4         []string
+	IPv6         []string
+	FallbackIPv4 []string
+	FallbackIPv6 []string
+}
+
+// Default returns the balanced profile used by V4Dns. Google and Cloudflare
+// are intentionally both present to avoid depending on a single provider.
+func Default() DNSProfile {
+	return DNSProfile{
+		Name:         "balanced",
+		IPv4:         []string{"8.8.8.8", "1.1.1.1"},
+		IPv6:         []string{"2001:4860:4860::8888", "2606:4700:4700::1111"},
+		FallbackIPv4: []string{"8.8.4.4", "1.0.0.1"},
+		FallbackIPv6: []string{"2001:4860:4860::8844", "2606:4700:4700::1001"},
+	}
+}
+
+// SystemdResolvedConfig renders a managed drop-in. It does not modify the
+// main resolved.conf, Netplan, Cloud-init, NetworkManager, or resolv.conf.
+func SystemdResolvedConfig(p DNSProfile, ipv6 bool) (string, error) {
+	if len(p.IPv4) == 0 || len(p.FallbackIPv4) == 0 {
+		return "", fmt.Errorf("profile must contain primary and fallback IPv4 resolvers")
+	}
+	primary := append([]string{}, p.IPv4...)
+	fallback := append([]string{}, p.FallbackIPv4...)
+	if ipv6 {
+		if len(p.IPv6) == 0 || len(p.FallbackIPv6) == 0 {
+			return "", fmt.Errorf("IPv6 requested but profile has no IPv6 resolvers")
+		}
+		primary = append(primary, p.IPv6...)
+		fallback = append(fallback, p.FallbackIPv6...)
+	}
+	return "# Managed by V4Dns. Local changes may be replaced by a future V4Dns apply.\n" +
+		"[Resolve]\n" +
+		"DNS=" + strings.Join(primary, " ") + "\n" +
+		"FallbackDNS=" + strings.Join(fallback, " ") + "\n", nil
+}

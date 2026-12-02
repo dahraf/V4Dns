@@ -25,7 +25,8 @@ V4Dns is a small Go-based host utility designed to detect the active DNS stack, 
 | JSON diagnostics | Implemented (`doctor --json`) |
 | DNS plan preview | Implemented for supported providers |
 | Direct IPv4/IPv6 DNS reachability probe | Implemented |
-| `systemd-resolved` managed drop-in | Implemented; guarded backup, verification and rollback |\n| systemd-resolved per-link DNS inspection | Implemented; apply is blocked when per-link DNS exists |
+| `systemd-resolved` managed drop-in | Implemented; guarded backup, verification and rollback |
+| systemd-resolved per-link DNS inspection | Implemented; apply is blocked when per-link DNS exists |
 | NetworkManager profile provider | Implemented for exactly one active non-loopback Ethernet/Wi-Fi connection |
 | NetworkManager DHCP DNS policy | Preserved; `ignore-auto-dns` and DNS priority are not modified |
 | NetworkManager profile rollback | Implemented with conflict detection |

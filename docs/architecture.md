@@ -33,6 +33,7 @@ CLI input
 - Uses a dedicated drop-in under `/etc/systemd/resolved.conf.d/`.
 - Requires a verified systemd-resolved symlink for `/etc/resolv.conf`.
 - Refuses to write when NetworkManager is active.
+- Inspects `resolvectl dns` and refuses global-only changes while per-link DNS is active or cannot be inspected; global and per-link DNS servers may be queried in parallel.
 - Backs up the previous V4Dns-owned drop-in, restarts the resolver, verifies DNS, and supports guarded rollback.
 
 ### NetworkManager

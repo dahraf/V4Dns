@@ -133,7 +133,29 @@ func runApply(args []string) error {
 	if snapshot.ResolverManager != system.ResolverSystemdResolved {
 		return fmt.Errorf("detected DNS manager %q; the current release safely applies only to systemd-resolved hosts. No changes were made", snapshot.ResolverManager)
 	}
-	if *yes && !*dryRun && !snapshot.IsRoot {
+	if !*yes || *dryRun {
+		p := profile.Default()
+		previewIPv6 := *ipv6Mode == "on"
+		config, err := profile.SystemdResolvedConfig(p, previewIPv6)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("DNS manager: %s\n", snapshot.ResolverManager)
+		fmt.Printf("Target: %s\n", provider.ResolvedDropIn)
+		fmt.Println("Preview only — no network probes and no changes were made.")
+		if *ipv6Mode == "auto" {
+			fmt.Println("IPv6: automatic reachability check will run only when applying with --yes.")
+		} else if *ipv6Mode == "off" {
+			fmt.Println("IPv6: disabled.")
+		} else {
+			fmt.Println("IPv6: requested; route and direct DNS reachability will be verified before applying.")
+		}
+		fmt.Println("Configuration preview:")
+		fmt.Print(config)
+		fmt.Println("To run preflight checks and apply: sudo v4dns apply --yes")
+		return nil
+	}
+	if !snapshot.IsRoot {
 		return errors.New("apply requires root; rerun with sudo v4dns apply --yes")
 	}
 
@@ -183,10 +205,6 @@ func runApply(args []string) error {
 	}
 	fmt.Println("Configuration preview:")
 	fmt.Print(config)
-	if !*yes || *dryRun {
-		fmt.Println("Preview only. To apply after reviewing, run: sudo v4dns apply --yes")
-		return nil
-	}
 	applyCtx, applyCancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer applyCancel()
 	if err := provider.ApplySystemdResolved(applyCtx, provider.ApplyOptions{Config: config}); err != nil {

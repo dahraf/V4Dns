@@ -113,13 +113,23 @@ func (m *networkManager) inspect(ctx context.Context, uuid string) (NMProfile, e
 	if err != nil {
 		return NMProfile{}, err
 	}
-	if len(active) != 1 {
-		return NMProfile{}, fmt.Errorf("found %d active NetworkManager connections; automatic DNS changes are disabled for multi-connection hosts to protect VPN and split-DNS routing", len(active))
+	// Some distributions expose the loopback profile in the active list.
+	// It does not contribute an upstream resolver and must not make an
+	// otherwise single-uplink host appear ambiguous.
+	var effective []NMConnection
+	for _, connection := range active {
+		if strings.EqualFold(connection.Type, "loopback") || strings.EqualFold(connection.Device, "lo") {
+			continue
+		}
+		effective = append(effective, connection)
+	}
+	if len(effective) != 1 {
+		return NMProfile{}, fmt.Errorf("found %d active non-loopback NetworkManager connections; automatic DNS changes are disabled for multi-connection hosts to protect VPN and split-DNS routing", len(effective))
 	}
 	var selected *NMConnection
-	for i := range active {
-		if strings.EqualFold(active[i].UUID, uuid) {
-			selected = &active[i]
+	for i := range effective {
+		if strings.EqualFold(effective[i].UUID, uuid) {
+			selected = &effective[i]
 			break
 		}
 	}
@@ -130,7 +140,7 @@ func (m *networkManager) inspect(ctx context.Context, uuid string) (NMProfile, e
 		return NMProfile{}, errors.New("selected NetworkManager connection has no active device; no changes were made")
 	}
 	switch selected.Type {
-	case "802-3-ethernet", "wifi":
+	case "ethernet", "802-3-ethernet", "wifi", "802-11-wireless":
 	default:
 		return NMProfile{}, fmt.Errorf("connection type %q is not supported by the initial NetworkManager provider; only active Ethernet and Wi-Fi profiles are supported", selected.Type)
 	}

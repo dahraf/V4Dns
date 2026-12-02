@@ -129,7 +129,7 @@ func (f *fakeNMRunner) Run(_ context.Context, args ...string) (string, error) {
 func newFakeNetworkManager(t *testing.T) (*networkManager, *fakeNMRunner) {
 	t.Helper()
 	runner := &fakeNMRunner{
-		activeOutput: "9a7f2c1e-1111-4222-8333-123456789abc:Primary uplink:802-3-ethernet:ens3\n",
+		activeOutput: "9a7f2c1e-1111-4222-8333-123456789abc:Primary uplink:ethernet:ens3\n",
 		properties: map[string]string{
 			"ipv4.dns": "9.9.9.9",
 			"ipv6.dns": "2001:4860:4860::8844",
@@ -232,6 +232,18 @@ func TestNetworkManagerRestoreHandlesPartiallyAppliedDNSProperties(t *testing.T)
 	}
 	if runner.properties["ipv4.dns"] != "9.9.9.9" || runner.properties["ipv6.dns"] != "2001:4860:4860::8844" {
 		t.Fatalf("partial update was not restored safely: %#v", runner.properties)
+	}
+}
+
+func TestNetworkManagerIgnoresActiveLoopbackConnection(t *testing.T) {
+	manager, _ := newFakeNetworkManager(t)
+	manager.runner.(*fakeNMRunner).activeOutput += "9a7f2c1e-1111-4222-8333-123456789abd:lo:loopback:lo\n"
+	got, err := manager.inspect(context.Background(), "9a7f2c1e-1111-4222-8333-123456789abc")
+	if err != nil {
+		t.Fatalf("loopback should not make a single Ethernet profile ambiguous: %v", err)
+	}
+	if got.Type != "ethernet" || got.Device != "ens3" {
+		t.Fatalf("unexpected selected profile: %+v", got.NMConnection)
 	}
 }
 

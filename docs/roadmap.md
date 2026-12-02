@@ -7,6 +7,7 @@
 - [x] DNS profiles and configuration preview
 - [x] Direct IPv4/IPv6 DNS probes
 - [x] Guarded systemd-resolved provider
+- [x] Detect per-link DNS and block conflicting global-only changes
 - [x] Backups, verification, automatic/manual rollback
 - [x] Constrained NetworkManager provider for a single active non-loopback Ethernet/Wi-Fi profile
 - [x] NetworkManager state backup and guarded rollback

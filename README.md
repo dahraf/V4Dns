@@ -26,7 +26,7 @@ V4Dns is a small Go-based host utility designed to detect the active DNS stack, 
 | DNS plan preview | Implemented for supported providers |
 | Direct IPv4/IPv6 DNS reachability probe | Implemented |
 | `systemd-resolved` managed drop-in | Implemented; guarded backup, verification and rollback |
-| NetworkManager profile provider | Implemented for exactly one active Ethernet/Wi-Fi connection |
+| NetworkManager profile provider | Implemented for exactly one active non-loopback Ethernet/Wi-Fi connection |
 | NetworkManager DHCP DNS policy | Preserved; `ignore-auto-dns` and DNS priority are not modified |
 | NetworkManager profile rollback | Implemented with conflict detection |
 | resolvconf/openresolv provider | Detected; not yet modified |
@@ -86,7 +86,7 @@ The NetworkManager provider is intentionally conservative:
    sudo v4dns rollback
    ```
 
-The provider currently refuses to modify a host with multiple active NetworkManager connections, a VPN connection, or a connection type other than Ethernet/Wi-Fi. This avoids silently changing split-DNS or VPN resolver behavior. It updates only the selected profile's `ipv4.dns` and, when IPv6 probes succeed, `ipv6.dns`. It does not change `ignore-auto-dns`, DNS priorities, search domains, addresses, gateways, routes, or the active connection itself.
+The provider currently refuses to modify a host with multiple active non-loopback NetworkManager connections, a VPN connection, or a connection type other than Ethernet/Wi-Fi. Loopback-only entries are ignored. This avoids silently changing split-DNS or VPN resolver behavior. NetworkManager detection uses `nmcli general` where available, with systemd service detection as a fallback. It updates only the selected profile's `ipv4.dns` and, when IPv6 probes succeed, `ipv6.dns`. It does not change `ignore-auto-dns`, DNS priorities, search domains, addresses, gateways, routes, or the active connection itself.
 
 When `ignore-auto-dns` is false, DNS servers supplied by DHCP may remain active alongside the manually configured resolvers. The tool reports this in the preview; it does not silently disable DHCP-provided DNS. The provider asks NetworkManager to reapply the active device. If reapply or post-change DNS verification fails, it attempts to restore the previous DNS properties. It does not automatically reactivate the connection, because doing so can interrupt remote access.
 

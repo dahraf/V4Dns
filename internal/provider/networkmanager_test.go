@@ -1,7 +1,12 @@
 package provider
 
 import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -62,5 +67,130 @@ func TestValidateResolverAddresses(t *testing.T) {
 	}
 	if err := validateResolverAddresses([]string{"not-an-ip"}, false); err == nil {
 		t.Fatal("invalid address accepted")
+	}
+}
+
+type fakeNMRunner struct {
+	activeOutput string
+	properties   map[string]string
+	calls        [][]string
+	reapplyErr   error
+	modifyErr    error
+}
+
+func (f *fakeNMRunner) Run(_ context.Context, args ...string) (string, error) {
+	f.calls = append(f.calls, append([]string(nil), args...))
+	joined := strings.Join(args, " ")
+	if strings.Contains(joined, "connection show --active") {
+		return f.activeOutput, nil
+	}
+	if len(args) >= 5 && args[0] == "--get-values" {
+		return f.properties[args[1]], nil
+	}
+	if len(args) >= 6 && args[0] == "connection" && args[1] == "modify" {
+		if f.modifyErr != nil {
+			return "", f.modifyErr
+		}
+		for i := 4; i+1 < len(args); i += 2 {
+			f.properties[args[i]] = args[i+1]
+		}
+		return "success", nil
+	}
+	if len(args) >= 3 && args[0] == "device" && args[1] == "reapply" {
+		return "", f.reapplyErr
+	}
+	return "", errors.New("unexpected fake nmcli command: " + joined)
+}
+
+func newFakeNetworkManager(t *testing.T) (*networkManager, *fakeNMRunner) {
+	t.Helper()
+	runner := &fakeNMRunner{
+		activeOutput: "9a7f2c1e-1111-4222-8333-123456789abc:Primary uplink:802-3-ethernet:ens3\n",
+		properties: map[string]string{
+			"ipv4.dns": "9.9.9.9",
+			"ipv6.dns": "2001:4860:4860::8844",
+		},
+	}
+	manager := &networkManager{
+		runner: runner,
+		statePath: filepath.Join(t.TempDir(), "state.json"),
+		verify: func(context.Context) error { return nil },
+	}
+	return manager, runner
+}
+
+func TestNetworkManagerApplyAndRollbackRestoresDNS(t *testing.T) {
+	manager, runner := newFakeNetworkManager(t)
+	uuid := "9a7f2c1e-1111-4222-8333-123456789abc"
+	if err := manager.apply(context.Background(), uuid, []string{"8.8.8.8", "1.1.1.1"}, []string{"2001:4860:4860::8888"}); err != nil {
+		t.Fatal(err)
+	}
+	if runner.properties["ipv4.dns"] != "8.8.8.8,1.1.1.1" {
+		t.Fatalf("IPv4 DNS not applied: %q", runner.properties["ipv4.dns"])
+	}
+	if runner.properties["ipv6.dns"] != "2001:4860:4860::8888" {
+		t.Fatalf("IPv6 DNS not applied: %q", runner.properties["ipv6.dns"])
+	}
+	if err := manager.rollback(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if runner.properties["ipv4.dns"] != "9.9.9.9" {
+		t.Fatalf("previous IPv4 DNS not restored: %q", runner.properties["ipv4.dns"])
+	}
+	if runner.properties["ipv6.dns"] != "2001:4860:4860::8844" {
+		t.Fatalf("previous IPv6 DNS not restored: %q", runner.properties["ipv6.dns"])
+	}
+	if _, err := os.Stat(manager.statePath); !os.IsNotExist(err) {
+		t.Fatalf("rollback state should be removed after successful rollback, stat err=%v", err)
+	}
+}
+
+func TestNetworkManagerApplyLeavesIPv6UntouchedWhenNotRequested(t *testing.T) {
+	manager, runner := newFakeNetworkManager(t)
+	uuid := "9a7f2c1e-1111-4222-8333-123456789abc"
+	if err := manager.apply(context.Background(), uuid, []string{"8.8.8.8"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if runner.properties["ipv6.dns"] != "2001:4860:4860::8844" {
+		t.Fatalf("IPv6 DNS changed despite IPv6 not being requested: %q", runner.properties["ipv6.dns"])
+	}
+}
+
+func TestNetworkManagerRollbackRefusesLaterAdminChanges(t *testing.T) {
+	manager, runner := newFakeNetworkManager(t)
+	uuid := "9a7f2c1e-1111-4222-8333-123456789abc"
+	if err := manager.apply(context.Background(), uuid, []string{"8.8.8.8"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	runner.properties["ipv4.dns"] = "4.4.4.4"
+	if err := manager.rollback(context.Background()); err == nil {
+		t.Fatal("expected rollback to reject a later administrator change")
+	}
+	if runner.properties["ipv4.dns"] != "4.4.4.4" {
+		t.Fatalf("administrator DNS change was overwritten: %q", runner.properties["ipv4.dns"])
+	}
+	if _, err := os.Stat(manager.statePath); err != nil {
+		t.Fatalf("rollback state should remain available after conflict: %v", err)
+	}
+}
+
+func TestNetworkManagerRefusesMultipleActiveConnections(t *testing.T) {
+	manager, _ := newFakeNetworkManager(t)
+	manager.runner.(*fakeNMRunner).activeOutput += "9a7f2c1e-1111-4222-8333-123456789abd:VPN:vpn:tun0\n"
+	_, err := manager.inspect(context.Background(), "9a7f2c1e-1111-4222-8333-123456789abc")
+	if err == nil || !strings.Contains(err.Error(), "multi-connection") {
+		t.Fatalf("expected multi-connection safety refusal, got %v", err)
+	}
+}
+
+func TestNetworkManagerApplyRollsBackWhenDeviceReapplyFails(t *testing.T) {
+	manager, runner := newFakeNetworkManager(t)
+	runner.reapplyErr = errors.New("reapply unsupported")
+	err := manager.apply(context.Background(), "9a7f2c1e-1111-4222-8333-123456789abc", []string{"8.8.8.8"}, nil)
+	if err == nil || !strings.Contains(err.Error(), "original DNS settings were restored") {
+		t.Fatalf("expected apply failure with automatic rollback, got %v", err)
+	}
+	if runner.properties["ipv4.dns"] != "9.9.9.9" {
+		t.Fatalf("DNS was not restored after reapply failure: %q", runner.properties["ipv4.dns"])
 	}
 }

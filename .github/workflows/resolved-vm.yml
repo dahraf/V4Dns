@@ -19,7 +19,14 @@ permissions:
 jobs:
   integration:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-24.04
+    name: resolver integration (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
@@ -32,4 +39,5 @@ jobs:
       - name: Test real resolver and rollback
         run: bash scripts/test-resolved-vm.sh
       - name: Smoke-test a portable binary across distributions
+        if: matrix.arch == 'amd64'
         run: bash scripts/test-portable-linux.sh

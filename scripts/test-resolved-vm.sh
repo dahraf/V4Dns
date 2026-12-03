@@ -36,7 +36,7 @@ systemctl is-active --quiet systemd-resolved
 # networkd is frozen. Hide that state only inside resolved's mount namespace,
 # leaving the VM's network daemon, DHCP lease, addresses and routes alone.
 sudo install -d /run/systemd/resolved.conf.d "$(dirname "$service_override")" "$empty_netif/links"
-printf '[Service]\nBindReadOnlyPaths=%s:/run/systemd/netif\n' "$empty_netif" | sudo tee "$service_override" >/dev/null
+printf '[Unit]\nStartLimitIntervalSec=0\n[Service]\nBindReadOnlyPaths=%s:/run/systemd/netif\n' "$empty_netif" | sudo tee "$service_override" >/dev/null
 printf '[Resolve]\nDNS=\nFallbackDNS=\nDNSSEC=no\nDNSOverTLS=no\n' | sudo tee "$baseline" >/dev/null
 sudo systemctl daemon-reload
 sudo systemctl restart systemd-resolved

@@ -6,22 +6,48 @@ import (
 	"strings"
 )
 
-func verifyResolvedSecurity(ctx context.Context, run func(context.Context, ...string) (string, error)) error {
-	for _, setting := range []string{"dnsovertls", "dnssec"} {
-		output, err := run(ctx, setting)
+// ResolvedSecurity reports the live global policies, not values in a file.
+type ResolvedSecurity struct {
+	DNSOverTLS string `json:"dns_over_tls"`
+	DNSSEC     string `json:"dnssec"`
+}
+
+func ResolvedSecurityStatus(ctx context.Context) (ResolvedSecurity, error) {
+	return readResolvedSecurity(ctx, runResolvectl)
+}
+
+func readResolvedSecurity(ctx context.Context, run func(context.Context, ...string) (string, error)) (ResolvedSecurity, error) {
+	var status ResolvedSecurity
+	for _, setting := range []struct {
+		command string
+		result  *string
+	}{
+		{"dnsovertls", &status.DNSOverTLS}, {"dnssec", &status.DNSSEC},
+	} {
+		output, err := run(ctx, setting.command)
 		if err != nil {
-			return fmt.Errorf("inspect effective %s: %w", setting, err)
+			return status, fmt.Errorf("inspect effective %s: %w", setting.command, err)
 		}
-		global := ""
 		for _, line := range strings.Split(output, "\n") {
 			if value, ok := strings.CutPrefix(strings.TrimSpace(line), "Global:"); ok {
-				global = strings.TrimSpace(value)
+				*setting.result = strings.TrimSpace(value)
 				break
 			}
 		}
-		if global != "yes" {
-			return fmt.Errorf("expected strict global %s=yes, got %q", setting, global)
+		if *setting.result == "" {
+			return status, fmt.Errorf("resolvectl %s did not report a global setting", setting.command)
 		}
+	}
+	return status, nil
+}
+
+func verifyResolvedSecurity(ctx context.Context, run func(context.Context, ...string) (string, error)) error {
+	status, err := readResolvedSecurity(ctx, run)
+	if err != nil {
+		return err
+	}
+	if status.DNSOverTLS != "yes" || status.DNSSEC != "yes" {
+		return fmt.Errorf("expected strict global DNSOverTLS=yes and DNSSEC=yes, got %q and %q", status.DNSOverTLS, status.DNSSEC)
 	}
 
 	query := func(name string) (string, error) {

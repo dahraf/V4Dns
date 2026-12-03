@@ -66,11 +66,34 @@ func TestResolvedSecureHostedVM(t *testing.T) {
 	if _, err := os.Stat(ResolvedDropIn); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("dry run wrote a configuration: %v", err)
 	}
+	const override = "/run/systemd/resolved.conf.d/99-v4dns-ci-policy.conf"
+	if _, err := os.Lstat(override); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("secure test requires clean state at %s: %v", override, err)
+	}
+	t.Cleanup(func() { _ = os.Remove(override) })
+	if err := os.WriteFile(override, []byte("[Resolve]\nDNSSEC=no\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	out, err = run(append(flags, "--yes")...)
+	if err == nil || !strings.Contains(out, "expected strict global DNSOverTLS=yes and DNSSEC=yes") ||
+		!strings.Contains(out, "previous configuration was restored") {
+		t.Fatalf("effective DNSSEC override did not trigger recovery: %s (%v)", out, err)
+	}
+	if _, err := os.Stat(ResolvedDropIn); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("recovery left the managed drop-in: %v", err)
+	}
+	if err := os.Remove(override); err != nil {
+		t.Fatal(err)
+	}
 	out, err = run(append(flags, "--yes")...)
 	if err != nil || !strings.Contains(out, "Verified: authenticated DNS-over-TLS and strict local DNSSEC validation.") {
 		t.Fatalf("secure apply: %s (%v)", out, err)
 	}
 	t.Log(out)
+	out, err = run("doctor", "--json")
+	if err != nil || !strings.Contains(out, `"dns_over_tls": "yes"`) || !strings.Contains(out, `"dnssec": "yes"`) {
+		t.Fatalf("doctor omitted the effective policy: %s (%v)", out, err)
+	}
 	config, err := os.ReadFile(ResolvedDropIn)
 	if err != nil {
 		t.Fatal(err)

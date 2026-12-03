@@ -64,10 +64,12 @@ func runDoctor(args []string) error {
 	}
 	report := struct {
 		system.Snapshot
-		PerLinkDNS                []string                `json:"per_link_dns,omitempty"`
-		PerLinkDNSError           string                  `json:"per_link_dns_error,omitempty"`
-		NetworkManagerConnections []provider.NMConnection `json:"networkmanager_connections,omitempty"`
-		NetworkManagerError       string                  `json:"networkmanager_error,omitempty"`
+		PerLinkDNS                []string                   `json:"per_link_dns,omitempty"`
+		PerLinkDNSError           string                     `json:"per_link_dns_error,omitempty"`
+		NetworkManagerConnections []provider.NMConnection    `json:"networkmanager_connections,omitempty"`
+		NetworkManagerError       string                     `json:"networkmanager_error,omitempty"`
+		ResolvedSecurity          *provider.ResolvedSecurity `json:"resolved_security,omitempty"`
+		ResolvedSecurityError     string                     `json:"resolved_security_error,omitempty"`
 	}{Snapshot: snapshot}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -78,6 +80,12 @@ func runDoctor(args []string) error {
 			report.PerLinkDNSError = err.Error()
 		} else {
 			report.PerLinkDNS = links
+		}
+		security, err := provider.ResolvedSecurityStatus(ctx)
+		if err != nil {
+			report.ResolvedSecurityError = err.Error()
+		} else {
+			report.ResolvedSecurity = &security
 		}
 	case system.ResolverNetworkManager:
 		connections, err := provider.ActiveNetworkManagerConnections(ctx)
@@ -112,6 +120,11 @@ func runDoctor(args []string) error {
 	fmt.Printf("Running as root:    %t\n", snapshot.IsRoot)
 	switch snapshot.ResolverManager {
 	case system.ResolverSystemdResolved:
+		if report.ResolvedSecurityError != "" {
+			fmt.Printf("DNS security:       unable to inspect: %s\n", report.ResolvedSecurityError)
+		} else if report.ResolvedSecurity != nil {
+			fmt.Printf("DNSOverTLS:         %s\nDNSSEC:             %s\n", report.ResolvedSecurity.DNSOverTLS, report.ResolvedSecurity.DNSSEC)
+		}
 		if report.PerLinkDNSError != "" {
 			fmt.Printf("Per-link DNS:       unable to inspect: %s\n", report.PerLinkDNSError)
 		} else if len(report.PerLinkDNS) == 0 {

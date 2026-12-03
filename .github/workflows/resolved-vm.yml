@@ -9,6 +9,7 @@ on:
       - 'internal/provider/systemd*.go'
       - 'internal/system/**'
       - 'scripts/test-resolved-vm.sh'
+      - 'scripts/test-portable-linux.sh'
       - 'go.mod'
   workflow_dispatch:
 
@@ -30,3 +31,5 @@ jobs:
           cache: false
       - name: Test real resolver and rollback
         run: bash scripts/test-resolved-vm.sh
+      - name: Smoke-test a portable binary across distributions
+        run: bash scripts/test-portable-linux.sh

@@ -19,10 +19,10 @@ const NetworkManagerStateFile = "/var/lib/v4dns/networkmanager-state.json"
 var connectionUUIDPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$`)
 
 type NMConnection struct {
-	UUID   string
-	Name   string
-	Type   string
-	Device string
+	UUID   string `json:"uuid"`
+	Name   string `json:"name"`
+	Type   string `json:"type"`
+	Device string `json:"device"`
 }
 
 type NMProfile struct {

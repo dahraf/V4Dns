@@ -30,8 +30,11 @@ func Default() DNSProfile {
 // SystemdResolvedConfig renders a managed drop-in. It does not modify the
 // main resolved.conf, Netplan, Cloud-init, NetworkManager, or resolv.conf.
 func SystemdResolvedConfig(p DNSProfile, ipv6 bool) (string, error) {
-	if len(p.IPv4) == 0 || len(p.FallbackIPv4) == 0 {
-		return "", fmt.Errorf("profile must contain primary and fallback IPv4 resolvers")
+	if (len(p.IPv4) == 0) != (len(p.FallbackIPv4) == 0) {
+		return "", fmt.Errorf("IPv4 primary and fallback resolvers must be configured together")
+	}
+	if len(p.IPv4) == 0 && !ipv6 {
+		return "", fmt.Errorf("at least one active DNS address family is required")
 	}
 	primary := append([]string{}, p.IPv4...)
 	fallback := append([]string{}, p.FallbackIPv4...)

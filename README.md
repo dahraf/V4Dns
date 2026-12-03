@@ -25,6 +25,7 @@ V4Dns is a small Go-based host utility designed to detect the active DNS stack, 
 | JSON diagnostics | Implemented (`doctor --json`) |
 | DNS plan preview | Implemented for supported providers |
 | Direct IPv4/IPv6 DNS reachability probe | Implemented |
+| Custom provider/private resolver lists | IPv4 or dual-stack; IPv6-only with systemd-resolved |
 | `systemd-resolved` managed drop-in | Implemented; guarded backup, verification and rollback |
 | systemd-resolved per-link DNS inspection | Implemented; apply is blocked when per-link DNS exists |
 | NetworkManager profile provider | Implemented for exactly one active non-loopback Ethernet/Wi-Fi connection |
@@ -68,6 +69,26 @@ v4dns version
 ```
 
 `apply` is preview-only unless `--yes` is explicitly supplied. The default profile uses Google and Cloudflare DNS. IPv6 resolvers are included only when a direct DNS query succeeds and an IPv6 default route is detected. `--ipv6 off` disables IPv6 resolver entries for systemd-resolved; for NetworkManager it leaves the existing IPv6 DNS property unchanged. `--ipv6 on` requires confirmed IPv6 DNS reachability.
+
+### Datacenter-provided or private resolvers
+
+Use the same explicit addresses for preview and apply. These are example
+addresses; replace them with the DNS IPs documented by your own provider:
+
+```sh
+v4dns plan --dns-v4 192.0.2.53,192.0.2.54 --ipv6 off
+sudo v4dns apply --dns-v4 192.0.2.53,192.0.2.54 --ipv6 off --yes
+```
+
+Add `--dns-v6` for dual-stack; a custom profile never injects Google or
+Cloudflare addresses. For a systemd-resolved host with a usable IPv6 default
+route and no IPv4 DNS, supply only `--dns-v6 <address>` (optionally with
+`--ipv6 on`). NetworkManager still requires IPv4 and preserves the existing
+DHCP-DNS policy; selecting a custom profile does not disable DHCP-provided DNS.
+The managed systemd-resolved drop-in does not replace other administrator
+configuration.
+
+See the [compatibility matrix](docs/compatibility.md) before applying on an unfamiliar server.
 
 ## NetworkManager
 

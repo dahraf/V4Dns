@@ -41,4 +41,4 @@ printf '[Resolve]\nDNS=\nFallbackDNS=\nDNSSEC=no\nDNSOverTLS=no\n' | sudo tee "$
 sudo systemctl daemon-reload
 sudo systemctl restart systemd-resolved
 "$work/v4dns" plan --ipv6 off
-sudo env V4DNS_RESOLVED_VM=1 GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted "$work/resolved.test" -test.v -test.run '^TestResolvedHostedVM$' -test.timeout=90s
+sudo env V4DNS_VM_BIN="$work/v4dns" V4DNS_RESOLVED_VM=1 GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted "$work/resolved.test" -test.v -test.run '^TestResolvedHostedVM$' -test.timeout=90s

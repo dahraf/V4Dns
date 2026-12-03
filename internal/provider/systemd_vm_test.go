@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net"
 	"os"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -45,9 +46,17 @@ func TestResolvedHostedVM(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 65*time.Second)
 	defer cancel()
 	first := managedMarker + "\n[Resolve]\nDNS=127.0.0.2\n"
-	second := managedMarker + "\n[Resolve]\nDNS=127.0.0.3\n"
-	apply := func(config string) error {
-		return ApplySystemdResolved(ctx, ApplyOptions{Config: config})
+	binaryPath := os.Getenv("V4DNS_VM_BIN")
+	if binaryPath == "" {
+		t.Fatal("V4DNS_VM_BIN must point to the compiled CLI")
+	}
+	run := func(args ...string) error {
+		out, err := exec.CommandContext(ctx, binaryPath, args...).CombinedOutput()
+		if err != nil {
+			return errors.New(strings.TrimSpace(string(out)) + ": " + err.Error())
+		}
+		t.Logf("%s", out)
+		return nil
 	}
 	assertDNS := func(config string) {
 		t.Helper()
@@ -59,10 +68,20 @@ func TestResolvedHostedVM(t *testing.T) {
 			t.Fatalf("%v\n%s", err, output)
 		}
 	}
-	if err := apply(first); err != nil {
+	if err := run("apply", "--dns-v4", "127.0.0.2", "--ipv6", "off", "--dry-run"); err != nil {
+		t.Fatalf("dry run: %v", err)
+	}
+	if _, err := os.Stat(ResolvedDropIn); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("dry run unexpectedly wrote a configuration: %v", err)
+	}
+	if err := run("apply", "--dns-v4", "127.0.0.2", "--ipv6", "off", "--yes"); err != nil {
 		t.Fatalf("initial apply: %v", err)
 	}
 	assertDNS(first)
+	originalConfig, err := os.ReadFile(ResolvedDropIn)
+	if err != nil {
+		t.Fatal(err)
+	}
 	originalState, err := os.ReadFile(StateFile)
 	if err != nil {
 		t.Fatal(err)
@@ -71,11 +90,11 @@ func TestResolvedHostedVM(t *testing.T) {
 	if err := os.WriteFile(conflict, conflictingConfig, 0644); err != nil {
 		t.Fatal(err)
 	}
-	if err := apply(second); err == nil || !strings.Contains(err.Error(), "effective global DNS differs") ||
+	if err := run("apply", "--dns-v4", "127.0.0.3", "--ipv6", "off", "--yes"); err == nil || !strings.Contains(err.Error(), "effective global DNS differs") ||
 		!strings.Contains(err.Error(), "previous configuration was restored") {
 		t.Fatalf("expected runtime mismatch with successful recovery, got %v", err)
 	}
-	if got, err := os.ReadFile(ResolvedDropIn); err != nil || string(got) != first {
+	if got, err := os.ReadFile(ResolvedDropIn); err != nil || !bytes.Equal(got, originalConfig) {
 		t.Fatalf("managed drop-in changed: %q, %v", got, err)
 	}
 	if got, err := os.ReadFile(StateFile); err != nil || !bytes.Equal(got, originalState) {
@@ -92,7 +111,7 @@ func TestResolvedHostedVM(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertDNS(first)
-	if err := RollbackSystemdResolved(ctx); err != nil {
+	if err := run("rollback"); err != nil {
 		t.Fatalf("previous rollback: %v", err)
 	}
 	if _, err := os.Stat(ResolvedDropIn); !errors.Is(err, os.ErrNotExist) {
@@ -127,7 +146,15 @@ func runNXDomainFixture(t *testing.T, address string) {
 			}
 			binary.BigEndian.PutUint16(buf[2:4], 0x8183) // response, recursion available, NXDOMAIN
 			clear(buf[6:12])
-			_, _ = conn.WriteTo(buf[:end+5], client)
+			response := buf[:end+5]
+			if bytes.Equal(buf[12:end+1], []byte("\x07example\x03com\x00")) &&
+				binary.BigEndian.Uint16(buf[end+1:end+3]) == 1 {
+				binary.BigEndian.PutUint16(buf[2:4], 0x8180)
+				binary.BigEndian.PutUint16(buf[6:8], 1)
+				// One A answer: owner points at the question, TTL 30, documentation IP.
+				response = append(response, 0xc0, 0x0c, 0, 1, 0, 1, 0, 0, 0, 30, 0, 4, 192, 0, 2, 53)
+			}
+			_, _ = conn.WriteTo(response, client)
 		}
 	}()
 }

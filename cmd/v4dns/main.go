@@ -62,10 +62,39 @@ func runDoctor(args []string) error {
 	if err != nil {
 		return err
 	}
+	report := struct {
+		system.Snapshot
+		PerLinkDNS                []string                `json:"per_link_dns,omitempty"`
+		PerLinkDNSError           string                  `json:"per_link_dns_error,omitempty"`
+		NetworkManagerConnections []provider.NMConnection `json:"networkmanager_connections,omitempty"`
+		NetworkManagerError       string                  `json:"networkmanager_error,omitempty"`
+	}{Snapshot: snapshot}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	switch snapshot.ResolverManager {
+	case system.ResolverSystemdResolved:
+		links, err := provider.ResolvedPerLinkDNS(ctx)
+		if err != nil {
+			report.PerLinkDNSError = err.Error()
+		} else {
+			report.PerLinkDNS = links
+		}
+	case system.ResolverNetworkManager:
+		connections, err := provider.ActiveNetworkManagerConnections(ctx)
+		if err != nil {
+			report.NetworkManagerError = err.Error()
+		} else {
+			for _, connection := range connections {
+				if !strings.EqualFold(connection.Type, "loopback") && !strings.EqualFold(connection.Device, "lo") {
+					report.NetworkManagerConnections = append(report.NetworkManagerConnections, connection)
+				}
+			}
+		}
+	}
 	if *asJSON {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
-		return enc.Encode(snapshot)
+		return enc.Encode(report)
 	}
 	fmt.Printf("V4Dns Doctor — %s\n", version)
 	fmt.Printf("OS:                 %s\n", valueOr(snapshot.OSName, "unknown"))
@@ -73,6 +102,7 @@ func runDoctor(args []string) error {
 	fmt.Printf("Kernel / arch:      %s / %s\n", snapshot.Kernel, snapshot.Architecture)
 	fmt.Printf("Init system:        %s\n", snapshot.InitSystem)
 	fmt.Printf("DNS manager:        %s\n", snapshot.ResolverManager)
+	fmt.Printf("systemd-networkd:   %t\n", snapshot.NetworkdActive)
 	fmt.Printf("resolv.conf:        %s\n", snapshot.ResolvConfPath)
 	if snapshot.ResolvConfIsSymlink {
 		fmt.Printf("Symlink target:     %s\n", snapshot.ResolvConfTarget)
@@ -80,38 +110,27 @@ func runDoctor(args []string) error {
 	fmt.Printf("Current nameserver: %s\n", valueOr(strings.Join(snapshot.ResolvConfServers, ", "), "not detected"))
 	fmt.Printf("IPv6 default route: %t\n", snapshot.IPv6DefaultRoute)
 	fmt.Printf("Running as root:    %t\n", snapshot.IsRoot)
-	if snapshot.ResolverManager == system.ResolverSystemdResolved {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		links, err := provider.ResolvedPerLinkDNS(ctx)
-		if err != nil {
-			fmt.Printf("Per-link DNS:       unable to inspect: %v\n", err)
-		} else if len(links) == 0 {
+	switch snapshot.ResolverManager {
+	case system.ResolverSystemdResolved:
+		if report.PerLinkDNSError != "" {
+			fmt.Printf("Per-link DNS:       unable to inspect: %s\n", report.PerLinkDNSError)
+		} else if len(report.PerLinkDNS) == 0 {
 			fmt.Println("Per-link DNS:       none detected")
 		} else {
 			fmt.Println("Per-link DNS:")
-			for _, link := range links {
+			for _, link := range report.PerLinkDNS {
 				fmt.Printf("  %s\n", link)
 			}
 		}
-	}
-	if snapshot.ResolverManager == system.ResolverNetworkManager {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		connections, err := provider.ActiveNetworkManagerConnections(ctx)
-		if err != nil {
-			fmt.Printf("NetworkManager profiles: unable to inspect: %v\n", err)
+	case system.ResolverNetworkManager:
+		if report.NetworkManagerError != "" {
+			fmt.Printf("NetworkManager profiles: unable to inspect: %s\n", report.NetworkManagerError)
 		} else {
 			fmt.Println("Active non-loopback NetworkManager connections:")
-			shown := 0
-			for _, connection := range connections {
-				if strings.EqualFold(connection.Type, "loopback") || strings.EqualFold(connection.Device, "lo") {
-					continue
-				}
+			for _, connection := range report.NetworkManagerConnections {
 				fmt.Printf("  UUID: %s | Name: %s | Type: %s | Device: %s\n", connection.UUID, connection.Name, connection.Type, valueOr(connection.Device, "none"))
-				shown++
 			}
-			if shown == 0 {
+			if len(report.NetworkManagerConnections) == 0 {
 				fmt.Println("  none")
 			}
 		}
@@ -123,10 +142,16 @@ func runPlan(args []string) error {
 	fs := flag.NewFlagSet("plan", flag.ContinueOnError)
 	ipv6Mode := fs.String("ipv6", "auto", "IPv6 mode: auto, on, or off")
 	connectionUUID := fs.String("connection", "", "active NetworkManager connection UUID")
+	dnsV4 := fs.String("dns-v4", "", "comma-separated custom IPv4 resolvers")
+	dnsV6 := fs.String("dns-v6", "", "comma-separated custom IPv6 resolvers")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if err := validateIPv6Mode(*ipv6Mode); err != nil {
+		return err
+	}
+	p, err := profileFromFlags(fs, *dnsV4, *dnsV6, *ipv6Mode)
+	if err != nil {
 		return err
 	}
 	snapshot, err := system.Detect("/")
@@ -145,9 +170,9 @@ func runPlan(args []string) error {
 			return errors.New("--connection is only valid for NetworkManager hosts")
 		}
 		fmt.Printf("Target: %s\n", provider.ResolvedDropIn)
-		fmt.Println("Primary IPv4: 8.8.8.8, 1.1.1.1 (reachability checked during apply)")
-		fmt.Println("Fallback IPv4: 8.8.4.4, 1.0.0.1")
-		fmt.Println("IPv6 resolvers: included only when direct DNS probes succeed")
+		fmt.Printf("Primary IPv4: %s\n", valueOr(strings.Join(p.IPv4, ", "), "not configured"))
+		fmt.Printf("Fallback IPv4: %s\n", valueOr(strings.Join(p.FallbackIPv4, ", "), "not configured"))
+		printPlannedIPv6("IPv6 resolvers", *ipv6Mode, p.IPv6, "not configured")
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		links, inspectErr := provider.ResolvedPerLinkDNS(ctx)
@@ -160,12 +185,18 @@ func runPlan(args []string) error {
 				fmt.Printf("  %s\n", link)
 			}
 			fmt.Println("Apply is blocked while per-link DNS is active; global DNS would coexist with these servers.")
+			if snapshot.NetworkdActive {
+				fmt.Println("systemd-networkd is active; inspect the link's active network configuration with 'networkctl status <interface>'. No network configuration is edited.")
+			}
 		} else {
 			fmt.Println("Per-link DNS: none detected")
 			fmt.Println("Safety: managed drop-in, timestamped backup, DNS verification, automatic rollback")
 		}
 		return nil
 	case system.ResolverNetworkManager:
+		if len(p.IPv4) == 0 {
+			return errors.New("the NetworkManager provider does not yet support IPv6-only profiles")
+		}
 		if *connectionUUID == "" {
 			fmt.Println("NetworkManager requires an explicit active connection UUID.")
 			fmt.Println("Run 'v4dns doctor' to list active connection UUIDs, then:")
@@ -183,12 +214,8 @@ func runPlan(args []string) error {
 		fmt.Printf("Current IPv6 DNS: %s\n", valueOr(strings.Join(selected.IPv6DNS, ", "), "not set"))
 		fmt.Printf("DHCP IPv4 DNS ignored: %t\n", selected.IPv4IgnoreAutoDNS)
 		fmt.Printf("DHCP IPv6 DNS ignored: %t\n", selected.IPv6IgnoreAutoDNS)
-		fmt.Println("Proposed IPv4 DNS: 8.8.8.8, 1.1.1.1")
-		if *ipv6Mode == "off" {
-			fmt.Println("Proposed IPv6 DNS: unchanged")
-		} else {
-			fmt.Println("Proposed IPv6 DNS: included only after a successful direct DNS probe")
-		}
+		fmt.Printf("Proposed IPv4 DNS: %s\n", strings.Join(p.IPv4, ", "))
+		printPlannedIPv6("Proposed IPv6 DNS", *ipv6Mode, p.IPv6, "unchanged")
 		fmt.Println("Other active connections are not supported; V4Dns refuses multi-connection profiles to protect VPN and split-DNS routing.")
 		fmt.Println("DHCP DNS policy and DNS priorities are preserved; DHCP-provided resolvers may remain active.")
 		return nil
@@ -205,6 +232,8 @@ func runApply(args []string) error {
 	fs := flag.NewFlagSet("apply", flag.ContinueOnError)
 	ipv6Mode := fs.String("ipv6", "auto", "IPv6 mode: auto, on, or off")
 	connectionUUID := fs.String("connection", "", "active NetworkManager connection UUID")
+	dnsV4 := fs.String("dns-v4", "", "comma-separated custom IPv4 resolvers")
+	dnsV6 := fs.String("dns-v6", "", "comma-separated custom IPv6 resolvers")
 	yes := fs.Bool("yes", false, "apply the displayed plan; without this flag apply is preview-only")
 	dryRun := fs.Bool("dry-run", false, "preview only; do not modify the host")
 	if err := fs.Parse(args); err != nil {
@@ -213,16 +242,23 @@ func runApply(args []string) error {
 	if err := validateIPv6Mode(*ipv6Mode); err != nil {
 		return err
 	}
+	p, err := profileFromFlags(fs, *dnsV4, *dnsV6, *ipv6Mode)
+	if err != nil {
+		return err
+	}
 	snapshot, err := system.Detect("/")
 	if err != nil {
 		return err
 	}
 
 	if snapshot.ResolverManager == system.ResolverNetworkManager {
+		if len(p.IPv4) == 0 {
+			return errors.New("the NetworkManager provider does not yet support IPv6-only profiles")
+		}
 		if *connectionUUID == "" {
 			return errors.New("NetworkManager requires --connection UUID; run 'v4dns doctor' to list the active connection")
 		}
-		return applyNetworkManager(*connectionUUID, *ipv6Mode, *yes && !*dryRun, snapshot)
+		return applyNetworkManager(*connectionUUID, *ipv6Mode, *yes && !*dryRun, snapshot, p)
 	}
 	if *connectionUUID != "" {
 		return errors.New("--connection is only valid for NetworkManager hosts")
@@ -231,8 +267,7 @@ func runApply(args []string) error {
 		return fmt.Errorf("detected DNS manager %q; this host has no writable V4Dns provider yet. No changes were made", snapshot.ResolverManager)
 	}
 	if !*yes || *dryRun {
-		p := profile.Default()
-		previewIPv6 := *ipv6Mode == "on"
+		previewIPv6 := *ipv6Mode == "on" || len(p.IPv4) == 0
 		config, err := profile.SystemdResolvedConfig(p, previewIPv6)
 		if err != nil {
 			return err
@@ -241,7 +276,7 @@ func runApply(args []string) error {
 		fmt.Printf("Target: %s\n", provider.ResolvedDropIn)
 		fmt.Println("Preview only — no network probes and no changes were made.")
 		if *ipv6Mode == "auto" {
-			fmt.Println("IPv6: automatic reachability check will run only when applying with --yes.")
+			printPlannedIPv6("IPv6 candidates", *ipv6Mode, p.IPv6, "not configured")
 		} else if *ipv6Mode == "off" {
 			fmt.Println("IPv6: disabled.")
 		} else {
@@ -249,7 +284,7 @@ func runApply(args []string) error {
 		}
 		fmt.Println("Configuration preview:")
 		fmt.Print(config)
-		fmt.Println("To run preflight checks and apply: sudo v4dns apply --yes")
+		fmt.Println("To run preflight checks and apply, rerun with sudo and add --yes (remove --dry-run if present).")
 		return nil
 	}
 	if !snapshot.IsRoot {
@@ -257,7 +292,7 @@ func runApply(args []string) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
 	defer cancel()
-	p, useIPv6, err := probeDNSProfile(ctx, snapshot, *ipv6Mode)
+	p, useIPv6, err := probeDNSProfile(ctx, snapshot, *ipv6Mode, p)
 	if err != nil {
 		return err
 	}
@@ -267,7 +302,7 @@ func runApply(args []string) error {
 	}
 	fmt.Printf("DNS manager: %s\n", snapshot.ResolverManager)
 	fmt.Printf("Target: %s\n", provider.ResolvedDropIn)
-	fmt.Printf("IPv4 resolvers: %s\n", strings.Join(p.IPv4, ", "))
+	fmt.Printf("IPv4 resolvers: %s\n", valueOr(strings.Join(p.IPv4, ", "), "not configured"))
 	if useIPv6 {
 		fmt.Printf("IPv6 resolvers: %s\n", strings.Join(p.IPv6, ", "))
 	} else {
@@ -285,7 +320,7 @@ func runApply(args []string) error {
 	return nil
 }
 
-func applyNetworkManager(uuid, ipv6Mode string, confirmed bool, snapshot system.Snapshot) error {
+func applyNetworkManager(uuid, ipv6Mode string, confirmed bool, snapshot system.Snapshot, p profile.DNSProfile) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 	selected, err := provider.InspectNetworkManager(ctx, uuid)
@@ -295,21 +330,17 @@ func applyNetworkManager(uuid, ipv6Mode string, confirmed bool, snapshot system.
 	if !confirmed {
 		fmt.Printf("NetworkManager profile: %s (%s) on %s\n", selected.Name, selected.UUID, selected.Device)
 		fmt.Println("Preview only — no network probes and no changes were made.")
-		fmt.Println("IPv4 DNS to set: 8.8.8.8, 1.1.1.1")
-		if ipv6Mode == "off" {
-			fmt.Println("IPv6 DNS: unchanged")
-		} else {
-			fmt.Println("IPv6 DNS: added only if direct IPv6 DNS probes succeed")
-		}
+		fmt.Printf("IPv4 DNS to set: %s\n", strings.Join(p.IPv4, ", "))
+		printPlannedIPv6("IPv6 DNS", ipv6Mode, p.IPv6, "unchanged")
 		fmt.Printf("Existing DHCP DNS behavior is preserved (IPv4 ignore-auto-dns=%t, IPv6 ignore-auto-dns=%t).\n", selected.IPv4IgnoreAutoDNS, selected.IPv6IgnoreAutoDNS)
 		fmt.Println("Only this active connection profile is changed; other active profiles are not supported.")
-		fmt.Println("To apply after reviewing: sudo v4dns apply --connection " + uuid + " --yes")
+		fmt.Println("To apply after reviewing, rerun with sudo and add --yes (remove --dry-run if present).")
 		return nil
 	}
 	if !snapshot.IsRoot {
 		return errors.New("NetworkManager apply requires root; rerun with sudo")
 	}
-	p, useIPv6, err := probeDNSProfile(ctx, snapshot, ipv6Mode)
+	p, useIPv6, err := probeDNSProfile(ctx, snapshot, ipv6Mode, p)
 	if err != nil {
 		return err
 	}
@@ -331,36 +362,78 @@ func applyNetworkManager(uuid, ipv6Mode string, confirmed bool, snapshot system.
 	return nil
 }
 
-func probeDNSProfile(ctx context.Context, snapshot system.Snapshot, ipv6Mode string) (profile.DNSProfile, bool, error) {
-	p := profile.Default()
-	p.IPv4 = provider.ReachableResolvers(ctx, p.IPv4)
-	if len(p.IPv4) == 0 {
-		return p, false, errors.New("neither primary IPv4 DNS resolver responded; refusing to change DNS")
+func probeDNSProfile(ctx context.Context, snapshot system.Snapshot, ipv6Mode string, p profile.DNSProfile) (profile.DNSProfile, bool, error) {
+	if len(p.IPv4) > 0 {
+		p.IPv4 = provider.ReachableResolvers(ctx, p.IPv4)
+		if len(p.IPv4) == 0 {
+			return p, false, errors.New("no configured primary IPv4 DNS resolver responded; refusing to change DNS")
+		}
+		if p.Name != "custom" {
+			p.FallbackIPv4 = provider.ReachableResolvers(ctx, p.FallbackIPv4)
+		}
+		if p.Name == "custom" || len(p.FallbackIPv4) == 0 {
+			p.FallbackIPv4 = append([]string(nil), p.IPv4...)
+		}
 	}
-	p.FallbackIPv4 = provider.ReachableResolvers(ctx, p.FallbackIPv4)
-	if len(p.FallbackIPv4) == 0 {
-		p.FallbackIPv4 = append([]string{}, p.IPv4...)
-	}
+
 	useIPv6 := false
-	if ipv6Mode != "off" {
+	ipv6Required := ipv6Mode == "on" || len(p.IPv4) == 0
+	if ipv6Mode != "off" && len(p.IPv6) > 0 {
 		if !snapshot.IPv6DefaultRoute {
-			if ipv6Mode == "on" {
-				return p, false, errors.New("IPv6 was forced on but no IPv6 default route was detected; refusing to apply")
+			if ipv6Required {
+				return p, false, errors.New("IPv6 is required but no IPv6 default route was detected; refusing to apply")
 			}
 		} else {
 			p.IPv6 = provider.ReachableResolvers(ctx, p.IPv6)
 			if len(p.IPv6) > 0 {
-				p.FallbackIPv6 = provider.ReachableResolvers(ctx, p.FallbackIPv6)
+				if p.Name == "custom" {
+					p.FallbackIPv6 = append([]string(nil), p.IPv6...)
+				} else {
+					p.FallbackIPv6 = provider.ReachableResolvers(ctx, p.FallbackIPv6)
+				}
 				if len(p.FallbackIPv6) == 0 {
 					p.FallbackIPv6 = append([]string{}, p.IPv6...)
 				}
 				useIPv6 = true
-			} else if ipv6Mode == "on" {
-				return p, false, errors.New("IPv6 was forced on but no IPv6 DNS resolver responded; refusing to apply")
+			} else if ipv6Required {
+				return p, false, errors.New("IPv6 is required but no IPv6 DNS resolver responded; refusing to apply")
 			}
 		}
 	}
 	return p, useIPv6, nil
+}
+
+func profileFromFlags(fs *flag.FlagSet, v4, v6, ipv6Mode string) (profile.DNSProfile, error) {
+	var v4Set, v6Set bool
+	fs.Visit(func(f *flag.Flag) {
+		v4Set = v4Set || f.Name == "dns-v4"
+		v6Set = v6Set || f.Name == "dns-v6"
+	})
+	return resolverProfile(v4, v6, ipv6Mode, v4Set, v6Set)
+}
+
+func resolverProfile(v4, v6, ipv6Mode string, v4Set, v6Set bool) (profile.DNSProfile, error) {
+	if !v4Set && !v6Set {
+		return profile.Default(), nil
+	}
+	if v4Set && v4 == "" {
+		return profile.DNSProfile{}, errors.New("--dns-v4 must be nonempty when supplied")
+	}
+	if v6Set && (v6 == "" || ipv6Mode == "off") {
+		return profile.DNSProfile{}, errors.New("--dns-v6 must be nonempty and cannot be used with --ipv6 off")
+	}
+	if ipv6Mode == "on" && !v6Set {
+		return profile.DNSProfile{}, errors.New("--ipv6 on with a custom profile requires --dns-v6")
+	}
+	return profile.Custom(v4, v6)
+}
+
+func printPlannedIPv6(label, mode string, resolvers []string, absent string) {
+	if mode == "off" || len(resolvers) == 0 {
+		fmt.Printf("%s: %s\n", label, absent)
+		return
+	}
+	fmt.Printf("%s: %s (included only after successful DNS probes)\n", label, strings.Join(resolvers, ", "))
 }
 
 func validateIPv6Mode(mode string) error {
@@ -395,5 +468,8 @@ Providers:
   NetworkManager (single active Ethernet/Wi-Fi profile only)
 
 NetworkManager changes preserve DHCP DNS policy and require an explicit connection UUID.
+Use --dns-v4 IP[,IP] and/or --dns-v6 IP[,IP] with plan and apply to use a custom
+profile without automatically adding public DNS servers. IPv6-only custom
+profiles are supported by systemd-resolved; NetworkManager still needs IPv4.
 `)
 }

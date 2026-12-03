@@ -16,6 +16,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/dahraf/V4Dns/internal/system"
 )
 
 const (
@@ -52,13 +54,13 @@ func ApplySystemdResolved(ctx context.Context, opts ApplyOptions) error {
 		return err
 	}
 	if serviceActive("NetworkManager") {
-		return errors.New("NetworkManager is active; this provider will not override per-connection DNS. NetworkManager support is not enabled yet")
+		return errors.New("NetworkManager is active; the systemd-resolved provider will not override per-connection DNS")
 	}
 	link, err := os.Readlink("/etc/resolv.conf")
 	if err != nil {
 		return fmt.Errorf("cannot verify /etc/resolv.conf symlink: %w", err)
 	}
-	if !strings.Contains(link, "/systemd/resolve/") {
+	if !system.IsSystemdResolvedTarget(link) {
 		return fmt.Errorf("/etc/resolv.conf points to %q, not systemd-resolved; refusing to change an inactive resolver", link)
 	}
 	perLinkDNS, err := ResolvedPerLinkDNS(ctx)

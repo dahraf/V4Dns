@@ -103,10 +103,10 @@ The current `systemd-resolved` provider:
 4. Writes only `/etc/systemd/resolved.conf.d/60-v4dns.conf`.
 5. Refuses to overwrite that path if it exists and is not marked as V4Dns-managed.
 6. Saves a timestamped backup and rollback state under `/var/lib/v4dns/`.
-7. Restarts `systemd-resolved`, verifies a system DNS lookup, and attempts automatic rollback if verification fails.
+7. Restarts `systemd-resolved`, checks that the effective global DNS list matches the plan and that no per-link DNS appeared, then verifies a system DNS lookup. On failure it attempts automatic rollback without discarding the previous rollback record.
 8. Checks that the managed file has not changed since V4Dns applied it before manual rollback.
 
-For `systemd-resolved`, `DNS=` configures global DNS servers that are used alongside suitable per-link DNS servers. `FallbackDNS=` is used only when no other DNS server information is known; it is **not** a conventional failover list that is automatically tried whenever a primary server stops responding. See the [official systemd resolved.conf documentation](https://www.freedesktop.org/software/systemd/man/latest/resolved.conf.html).
+For `systemd-resolved`, `DNS=` configures global DNS servers that are used alongside suitable per-link DNS servers. Other global `DNS=` entries can also be merged into the effective list. V4Dns leaves those administrator-managed files alone; an unexpected effective DNS list causes the change to be rolled back. `FallbackDNS=` is used only when no other DNS server information is known; it is **not** a conventional failover list that is automatically tried whenever a primary server stops responding. See the [official systemd resolved.conf documentation](https://www.freedesktop.org/software/systemd/man/latest/resolved.conf.html).
 
 ## Safety boundaries
 

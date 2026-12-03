@@ -8,7 +8,8 @@ fi
 
 work=$(mktemp -d)
 baseline=/run/systemd/resolved.conf.d/01-v4dns-ci.conf
-frozen=0
+service_override=/run/systemd/system/systemd-resolved.service.d/90-v4dns-ci.conf
+empty_netif=/run/v4dns-ci-netif
 cleanup() {
   local result=$?
   trap - EXIT
@@ -16,11 +17,10 @@ cleanup() {
     sudo resolvectl dns || true
     sudo journalctl -u systemd-resolved -n 25 --no-pager || true
   fi
-  sudo rm -f -- "$baseline"
+  sudo rm -f -- "$baseline" "$service_override"
+  sudo systemctl daemon-reload || true
   sudo systemctl restart systemd-resolved || true
-  if (( frozen )); then
-    sudo systemctl thaw systemd-networkd
-  fi
+  sudo rmdir -- "$empty_netif/links" "$empty_netif" 2>/dev/null || true
   rm -rf -- "$work"
   exit "$result"
 }
@@ -32,14 +32,13 @@ systemctl --version | head -n 1
 "$work/v4dns" doctor
 systemctl is-active --quiet systemd-resolved
 
-# Prevent DHCP from repopulating per-link resolvers while we exercise the
-# global-only provider. Freezing the daemon leaves the kernel routes untouched.
-if systemctl is-active --quiet systemd-networkd; then
-  sudo systemctl freeze systemd-networkd
-  frozen=1
-fi
-sudo install -d /run/systemd/resolved.conf.d
+# resolved reads systemd-networkd lease DNS from its /run state even when
+# networkd is frozen. Hide that state only inside resolved's mount namespace,
+# leaving the VM's network daemon, DHCP lease, addresses and routes alone.
+sudo install -d /run/systemd/resolved.conf.d "$(dirname "$service_override")" "$empty_netif/links"
+printf '[Service]\nBindReadOnlyPaths=%s:/run/systemd/netif\n' "$empty_netif" | sudo tee "$service_override" >/dev/null
 printf '[Resolve]\nDNS=\nFallbackDNS=\nDNSSEC=no\nDNSOverTLS=no\n' | sudo tee "$baseline" >/dev/null
+sudo systemctl daemon-reload
 sudo systemctl restart systemd-resolved
 "$work/v4dns" plan --ipv6 off
 sudo env V4DNS_RESOLVED_VM=1 GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted "$work/resolved.test" -test.v -test.run '^TestResolvedHostedVM$' -test.timeout=90s

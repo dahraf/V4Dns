@@ -70,6 +70,30 @@ v4dns version
 
 `apply` is preview-only unless `--yes` is explicitly supplied. The default profile uses Google and Cloudflare DNS. IPv6 resolvers are included only when a direct DNS query succeeds and an IPv6 default route is detected. `--ipv6 off` disables IPv6 resolver entries for systemd-resolved; for NetworkManager it leaves the existing IPv6 DNS property unchanged. `--ipv6 on` requires confirmed IPv6 DNS reachability.
 
+### Strict DNS-over-TLS and DNSSEC
+
+On a supported `systemd-resolved` host, preview and confirm explicitly:
+
+```sh
+v4dns plan --secure
+sudo v4dns apply --secure --yes
+```
+
+This profile uses the Google and Cloudflare certificate names on TCP 853,
+requires `DNSOverTLS=yes` and `DNSSEC=yes`, and does not fall back to plaintext.
+For custom resolvers, supply `--dns-v4` or `--dns-v6` with
+`'IP#certificate-hostname'` entries; every endpoint must present a trusted
+certificate for its hostname. The check uses authenticated DNS-over-TLS
+before writing, then asks the active system resolver to validate a signed
+public record and reject a deliberately invalid DNSSEC record. Restricted
+private resolvers that cannot resolve those two public test zones fail closed.
+If verification fails, the previous managed settings are restored.
+
+Without `--secure`, V4Dns leaves the host's DNS-over-TLS and DNSSEC policy
+alone. The secure profile does not make changes to Netplan, DHCP,
+Cloud-init or Hiddify. If another manager supplies per-link DNS, V4Dns
+refuses the global apply rather than changing the interface.
+
 ### Datacenter-provided or private resolvers
 
 Use the same explicit addresses for preview and apply. These are example

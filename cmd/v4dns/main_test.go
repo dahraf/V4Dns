@@ -19,7 +19,7 @@ func TestValidateIPv6Mode(t *testing.T) {
 }
 
 func TestResolverProfileDoesNotMixPublicAndPrivateResolvers(t *testing.T) {
-	p, err := resolverProfile("169.254.169.253", "fd00:ec2::253", "auto", true, true)
+	p, err := selectResolverProfile("169.254.169.253", "fd00:ec2::253", "auto", true, true, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,14 +45,14 @@ func TestResolverProfileRejectsAmbiguousOptions(t *testing.T) {
 		{"::ffff:192.0.2.53", "", "auto", true, false},
 		{"192.0.2.53", "fe80::53", "auto", true, true},
 	} {
-		if _, err := resolverProfile(tt.v4, tt.v6, tt.ipv6, tt.v4Set, tt.v6Set); err == nil {
+		if _, err := selectResolverProfile(tt.v4, tt.v6, tt.ipv6, tt.v4Set, tt.v6Set, false); err == nil {
 			t.Errorf("expected options to be rejected: %+v", tt)
 		}
 	}
 }
 
 func TestResolvedIPv6OnlyProfile(t *testing.T) {
-	p, err := resolverProfile("", "fd00:ec2::253", "on", false, true)
+	p, err := selectResolverProfile("", "fd00:ec2::253", "on", false, true, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,5 +63,15 @@ func TestResolvedIPv6OnlyProfile(t *testing.T) {
 	if len(p.IPv4) != 0 || !strings.Contains(cfg, "\nDNS=fd00:ec2::253\n") ||
 		!strings.Contains(cfg, "\nFallbackDNS=fd00:ec2::253\n") {
 		t.Fatalf("unexpected IPv6-only drop-in: %s", cfg)
+	}
+}
+
+func TestSecureProfileSelection(t *testing.T) {
+	p, err := selectResolverProfile("", "", "auto", false, false, true)
+	if err != nil || !p.Secure {
+		t.Fatalf("secure defaults not selected: %+v, %v", p, err)
+	}
+	if _, err := selectResolverProfile("192.0.2.53", "", "off", true, false, true); err == nil {
+		t.Fatal("strict custom profile must require certificate names")
 	}
 }

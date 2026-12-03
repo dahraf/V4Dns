@@ -30,6 +30,7 @@ const (
 type ApplyOptions struct {
 	Config string
 	DryRun bool
+	Secure bool
 }
 
 type state struct {
@@ -80,6 +81,9 @@ func ApplySystemdResolved(ctx context.Context, opts ApplyOptions) error {
 			if err := checkResolvedDNS(opts.Config, output); err != nil {
 				return err
 			}
+			if opts.Secure {
+				return verifyResolvedSecurity(ctx, runResolvectl)
+			}
 			return verifySystemDNS(ctx)
 		})
 }
@@ -101,7 +105,7 @@ func applyResolvedDropIn(ctx context.Context, files resolvedFiles, config string
 			return fmt.Errorf("%s already exists and is not managed by V4Dns; refusing to overwrite it", files.target)
 		}
 		if string(b) == config {
-			verifyCtx, cancel := context.WithTimeout(ctx, 6*time.Second)
+			verifyCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
 			defer cancel()
 			if err := verify(verifyCtx); err != nil {
 				return fmt.Errorf("existing drop-in did not pass runtime DNS verification; no changes were made: %w", err)
@@ -182,7 +186,7 @@ func applyResolvedDropIn(ctx context.Context, files resolvedFiles, config string
 	if err := restart(ctx); err != nil {
 		return recoverChange(fmt.Errorf("restart systemd-resolved: %w", err))
 	}
-	verifyCtx, cancel := context.WithTimeout(ctx, 6*time.Second)
+	verifyCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
 	if err := verify(verifyCtx); err != nil {
 		return recoverChange(fmt.Errorf("DNS verification failed: %w", err))
@@ -273,11 +277,15 @@ func ResolvedPerLinkDNS(ctx context.Context) ([]string, error) {
 }
 
 func resolvedDNSOutput(ctx context.Context) (string, error) {
-	cmd := exec.CommandContext(ctx, "resolvectl", "dns")
-	cmd.Env = append(os.Environ(), "LC_ALL=C", "LANG=C")
+	return runResolvectl(ctx, "dns")
+}
+
+func runResolvectl(ctx context.Context, args ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, "resolvectl", args...)
+	cmd.Env = append(os.Environ(), "LC_ALL=C", "LANG=C", "SYSTEMD_COLORS=0")
 	output, err := cmd.CombinedOutput()
 	if err != nil {
-		return "", fmt.Errorf("resolvectl dns: %w (%s)", err, strings.TrimSpace(string(output)))
+		return string(output), fmt.Errorf("resolvectl %s: %w (%s)", strings.Join(args, " "), err, strings.TrimSpace(string(output)))
 	}
 	return string(output), nil
 }
@@ -298,8 +306,12 @@ func checkResolvedDNS(config, output string) error {
 	}
 	for _, list := range [][]string{expected, effective} {
 		for i, value := range list {
-			if address, err := netip.ParseAddr(value); err == nil {
+			ip, name, hasName := strings.Cut(value, "#")
+			if address, err := netip.ParseAddr(ip); err == nil {
 				list[i] = address.String()
+				if hasName {
+					list[i] += "#" + strings.ToLower(strings.TrimSuffix(name, "."))
+				}
 			}
 		}
 	}

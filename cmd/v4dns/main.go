@@ -144,13 +144,14 @@ func runPlan(args []string) error {
 	connectionUUID := fs.String("connection", "", "active NetworkManager connection UUID")
 	dnsV4 := fs.String("dns-v4", "", "comma-separated custom IPv4 resolvers")
 	dnsV6 := fs.String("dns-v6", "", "comma-separated custom IPv6 resolvers")
+	secure := fs.Bool("secure", false, "require authenticated DNS-over-TLS and DNSSEC (systemd-resolved only)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if err := validateIPv6Mode(*ipv6Mode); err != nil {
 		return err
 	}
-	p, err := profileFromFlags(fs, *dnsV4, *dnsV6, *ipv6Mode)
+	p, err := profileFromFlags(fs, *dnsV4, *dnsV6, *ipv6Mode, *secure)
 	if err != nil {
 		return err
 	}
@@ -158,12 +159,17 @@ func runPlan(args []string) error {
 	if err != nil {
 		return err
 	}
+	if p.Secure && snapshot.ResolverManager != system.ResolverSystemdResolved {
+		return fmt.Errorf("--secure requires a supported systemd-resolved host; detected %s (no changes made)", snapshot.ResolverManager)
+	}
 	fmt.Printf("Detected DNS manager: %s\n", snapshot.ResolverManager)
 	fmt.Printf("Platform: %s (%s)\n", valueOr(snapshot.OSName, "unknown OS"), snapshot.Architecture)
 	fmt.Println("Planned scope: system DNS only")
 	fmt.Println("Protected: Netplan, Cloud-init, firewall, VPN routes, Hiddify panel")
 	fmt.Printf("IPv6 policy: %s\n", *ipv6Mode)
-
+	if p.Secure {
+		fmt.Println("Security: authenticated DNS-over-TLS on TCP/853 and strict DNSSEC; no plaintext fallback.")
+	}
 	switch snapshot.ResolverManager {
 	case system.ResolverSystemdResolved:
 		if *connectionUUID != "" {
@@ -234,6 +240,7 @@ func runApply(args []string) error {
 	connectionUUID := fs.String("connection", "", "active NetworkManager connection UUID")
 	dnsV4 := fs.String("dns-v4", "", "comma-separated custom IPv4 resolvers")
 	dnsV6 := fs.String("dns-v6", "", "comma-separated custom IPv6 resolvers")
+	secure := fs.Bool("secure", false, "require authenticated DNS-over-TLS and DNSSEC (systemd-resolved only)")
 	yes := fs.Bool("yes", false, "apply the displayed plan; without this flag apply is preview-only")
 	dryRun := fs.Bool("dry-run", false, "preview only; do not modify the host")
 	if err := fs.Parse(args); err != nil {
@@ -242,13 +249,16 @@ func runApply(args []string) error {
 	if err := validateIPv6Mode(*ipv6Mode); err != nil {
 		return err
 	}
-	p, err := profileFromFlags(fs, *dnsV4, *dnsV6, *ipv6Mode)
+	p, err := profileFromFlags(fs, *dnsV4, *dnsV6, *ipv6Mode, *secure)
 	if err != nil {
 		return err
 	}
 	snapshot, err := system.Detect("/")
 	if err != nil {
 		return err
+	}
+	if p.Secure && snapshot.ResolverManager != system.ResolverSystemdResolved {
+		return fmt.Errorf("--secure requires a supported systemd-resolved host; detected %s (no changes made)", snapshot.ResolverManager)
 	}
 
 	if snapshot.ResolverManager == system.ResolverNetworkManager {
@@ -310,12 +320,15 @@ func runApply(args []string) error {
 	}
 	fmt.Println("Configuration preview:")
 	fmt.Print(config)
-	applyCtx, applyCancel := context.WithTimeout(context.Background(), 20*time.Second)
+	applyCtx, applyCancel := context.WithTimeout(context.Background(), 25*time.Second)
 	defer applyCancel()
-	if err := provider.ApplySystemdResolved(applyCtx, provider.ApplyOptions{Config: config}); err != nil {
+	if err := provider.ApplySystemdResolved(applyCtx, provider.ApplyOptions{Config: config, Secure: p.Secure}); err != nil {
 		return err
 	}
 	fmt.Println("DNS configuration applied and system resolver verification passed.")
+	if p.Secure {
+		fmt.Println("Verified: authenticated DNS-over-TLS and strict local DNSSEC validation.")
+	}
 	fmt.Println("Rollback command: sudo v4dns rollback")
 	return nil
 }
@@ -363,15 +376,20 @@ func applyNetworkManager(uuid, ipv6Mode string, confirmed bool, snapshot system.
 }
 
 func probeDNSProfile(ctx context.Context, snapshot system.Snapshot, ipv6Mode string, p profile.DNSProfile) (profile.DNSProfile, bool, error) {
+	probe := provider.ReachableResolvers
+	probeType := "DNS"
+	if p.Secure {
+		probe, probeType = provider.ReachableDoTResolvers, "authenticated DNS-over-TLS (TCP/853)"
+	}
 	if len(p.IPv4) > 0 {
-		p.IPv4 = provider.ReachableResolvers(ctx, p.IPv4)
+		p.IPv4 = probe(ctx, p.IPv4)
 		if len(p.IPv4) == 0 {
-			return p, false, errors.New("no configured primary IPv4 DNS resolver responded; refusing to change DNS")
+			return p, false, fmt.Errorf("no configured IPv4 resolver passed the %s probe; no changes made", probeType)
 		}
-		if p.Name != "custom" {
+		if !p.Secure && p.Name != "custom" {
 			p.FallbackIPv4 = provider.ReachableResolvers(ctx, p.FallbackIPv4)
 		}
-		if p.Name == "custom" || len(p.FallbackIPv4) == 0 {
+		if !p.Secure && (p.Name == "custom" || len(p.FallbackIPv4) == 0) {
 			p.FallbackIPv4 = append([]string(nil), p.IPv4...)
 		}
 	}
@@ -384,36 +402,39 @@ func probeDNSProfile(ctx context.Context, snapshot system.Snapshot, ipv6Mode str
 				return p, false, errors.New("IPv6 is required but no IPv6 default route was detected; refusing to apply")
 			}
 		} else {
-			p.IPv6 = provider.ReachableResolvers(ctx, p.IPv6)
+			p.IPv6 = probe(ctx, p.IPv6)
 			if len(p.IPv6) > 0 {
-				if p.Name == "custom" {
-					p.FallbackIPv6 = append([]string(nil), p.IPv6...)
-				} else {
-					p.FallbackIPv6 = provider.ReachableResolvers(ctx, p.FallbackIPv6)
-				}
-				if len(p.FallbackIPv6) == 0 {
-					p.FallbackIPv6 = append([]string{}, p.IPv6...)
+				if !p.Secure {
+					if p.Name != "custom" {
+						p.FallbackIPv6 = provider.ReachableResolvers(ctx, p.FallbackIPv6)
+					}
+					if p.Name == "custom" || len(p.FallbackIPv6) == 0 {
+						p.FallbackIPv6 = append([]string(nil), p.IPv6...)
+					}
 				}
 				useIPv6 = true
 			} else if ipv6Required {
-				return p, false, errors.New("IPv6 is required but no IPv6 DNS resolver responded; refusing to apply")
+				return p, false, fmt.Errorf("IPv6 is required but no resolver passed the %s probe; no changes made", probeType)
 			}
 		}
 	}
 	return p, useIPv6, nil
 }
 
-func profileFromFlags(fs *flag.FlagSet, v4, v6, ipv6Mode string) (profile.DNSProfile, error) {
+func profileFromFlags(fs *flag.FlagSet, v4, v6, ipv6Mode string, secure bool) (profile.DNSProfile, error) {
 	var v4Set, v6Set bool
 	fs.Visit(func(f *flag.Flag) {
 		v4Set = v4Set || f.Name == "dns-v4"
 		v6Set = v6Set || f.Name == "dns-v6"
 	})
-	return resolverProfile(v4, v6, ipv6Mode, v4Set, v6Set)
+	return selectResolverProfile(v4, v6, ipv6Mode, v4Set, v6Set, secure)
 }
 
-func resolverProfile(v4, v6, ipv6Mode string, v4Set, v6Set bool) (profile.DNSProfile, error) {
+func selectResolverProfile(v4, v6, ipv6Mode string, v4Set, v6Set, secure bool) (profile.DNSProfile, error) {
 	if !v4Set && !v6Set {
+		if secure {
+			return profile.SecureDefault(), nil
+		}
 		return profile.Default(), nil
 	}
 	if v4Set && v4 == "" {
@@ -424,6 +445,9 @@ func resolverProfile(v4, v6, ipv6Mode string, v4Set, v6Set bool) (profile.DNSPro
 	}
 	if ipv6Mode == "on" && !v6Set {
 		return profile.DNSProfile{}, errors.New("--ipv6 on with a custom profile requires --dns-v6")
+	}
+	if secure {
+		return profile.SecureCustom(v4, v6)
 	}
 	return profile.Custom(v4, v6)
 }
@@ -471,5 +495,7 @@ NetworkManager changes preserve DHCP DNS policy and require an explicit connecti
 Use --dns-v4 IP[,IP] and/or --dns-v6 IP[,IP] with plan and apply to use a custom
 profile without automatically adding public DNS servers. IPv6-only custom
 profiles are supported by systemd-resolved; NetworkManager still needs IPv4.
+Use --secure to require authenticated DNS-over-TLS and DNSSEC on systemd-resolved.
+In secure mode, custom endpoints use IP#certificate-hostname.
 `)
 }

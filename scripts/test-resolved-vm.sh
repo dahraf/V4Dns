@@ -32,6 +32,11 @@ systemctl --version | head -n 1
 "$work/v4dns" doctor
 systemctl is-active --quiet systemd-resolved
 
+# Run the native DHCP/static ownership fixture once; TLS still runs on both architectures.
+if [[ "$(uname -m)" == x86_64 ]]; then
+  bash scripts/test-native-networkd.sh "$work/resolved.test"
+fi
+
 # resolved reads systemd-networkd lease DNS from its /run state even when
 # networkd is frozen. Hide that state only inside resolved's mount namespace,
 # leaving the VM's network daemon, DHCP lease, addresses and routes alone.

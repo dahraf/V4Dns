@@ -9,6 +9,7 @@ on:
       - 'internal/provider/systemd*.go'
       - 'internal/system/**'
       - 'scripts/test-resolved-vm.sh'
+      - 'scripts/test-native-networkd.sh'
       - 'scripts/test-portable-linux.sh'
       - 'go.mod'
   workflow_dispatch:

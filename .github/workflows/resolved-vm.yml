@@ -1,0 +1,44 @@
+name: systemd-resolved VM
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/resolved-vm.yml'
+      - 'cmd/v4dns/**'
+      - 'internal/profile/**'
+      - 'internal/provider/systemd*.go'
+      - 'internal/system/**'
+      - 'scripts/test-resolved-vm.sh'
+      - 'scripts/test-native-networkd.sh'
+      - 'scripts/test-portable-linux.sh'
+      - 'go.mod'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  integration:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    name: resolver integration (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Test real resolver and rollback
+        run: bash scripts/test-resolved-vm.sh
+      - name: Smoke-test a portable binary across distributions
+        if: matrix.arch == 'amd64'
+        run: bash scripts/test-portable-linux.sh

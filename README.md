@@ -25,6 +25,7 @@ V4Dns is a small Go-based host utility designed to detect the active DNS stack, 
 | JSON diagnostics | Implemented (`doctor --json`) |
 | DNS plan preview | Implemented for supported providers |
 | Direct IPv4/IPv6 DNS reachability probe | Implemented |
+| Custom provider/private resolver lists | IPv4 or dual-stack; IPv6-only with systemd-resolved |
 | `systemd-resolved` managed drop-in | Implemented; guarded backup, verification and rollback |
 | systemd-resolved per-link DNS inspection | Implemented; apply is blocked when per-link DNS exists |
 | NetworkManager profile provider | Implemented for exactly one active non-loopback Ethernet/Wi-Fi connection |
@@ -69,6 +70,50 @@ v4dns version
 
 `apply` is preview-only unless `--yes` is explicitly supplied. The default profile uses Google and Cloudflare DNS. IPv6 resolvers are included only when a direct DNS query succeeds and an IPv6 default route is detected. `--ipv6 off` disables IPv6 resolver entries for systemd-resolved; for NetworkManager it leaves the existing IPv6 DNS property unchanged. `--ipv6 on` requires confirmed IPv6 DNS reachability.
 
+### Strict DNS-over-TLS and DNSSEC
+
+On a supported `systemd-resolved` host, preview and confirm explicitly:
+
+```sh
+v4dns plan --secure
+sudo v4dns apply --secure --yes
+```
+
+This profile uses the Google and Cloudflare certificate names on TCP 853,
+requires `DNSOverTLS=yes` and `DNSSEC=yes`, and does not fall back to plaintext.
+For custom resolvers, supply `--dns-v4` or `--dns-v6` with
+`'IP#certificate-hostname'` entries; every endpoint must present a trusted
+certificate for its hostname. The check uses authenticated DNS-over-TLS
+before writing, then asks the active system resolver to validate a signed
+public record and reject a deliberately invalid DNSSEC record. Restricted
+private resolvers that cannot resolve those two public test zones fail closed.
+If verification fails, the previous managed settings are restored.
+
+Without `--secure`, V4Dns leaves the host's DNS-over-TLS and DNSSEC policy
+alone. The secure profile does not make changes to Netplan, DHCP,
+Cloud-init or Hiddify. If another manager supplies per-link DNS, V4Dns
+refuses the global apply rather than changing the interface.
+
+### Datacenter-provided or private resolvers
+
+Use the same explicit addresses for preview and apply. These are example
+addresses; replace them with the DNS IPs documented by your own provider:
+
+```sh
+v4dns plan --dns-v4 192.0.2.53,192.0.2.54 --ipv6 off
+sudo v4dns apply --dns-v4 192.0.2.53,192.0.2.54 --ipv6 off --yes
+```
+
+Add `--dns-v6` for dual-stack; a custom profile never injects Google or
+Cloudflare addresses. For a systemd-resolved host with a usable IPv6 default
+route and no IPv4 DNS, supply only `--dns-v6 <address>` (optionally with
+`--ipv6 on`). NetworkManager still requires IPv4 and preserves the existing
+DHCP-DNS policy; selecting a custom profile does not disable DHCP-provided DNS.
+The managed systemd-resolved drop-in does not replace other administrator
+configuration.
+
+See the [compatibility matrix](docs/compatibility.md) before applying on an unfamiliar server.
+
 ## NetworkManager
 
 The NetworkManager provider is intentionally conservative:
@@ -103,10 +148,10 @@ The current `systemd-resolved` provider:
 4. Writes only `/etc/systemd/resolved.conf.d/60-v4dns.conf`.
 5. Refuses to overwrite that path if it exists and is not marked as V4Dns-managed.
 6. Saves a timestamped backup and rollback state under `/var/lib/v4dns/`.
-7. Restarts `systemd-resolved`, verifies a system DNS lookup, and attempts automatic rollback if verification fails.
+7. Restarts `systemd-resolved`, checks that the effective global DNS list matches the plan and that no per-link DNS appeared, then verifies a system DNS lookup. On failure it attempts automatic rollback without discarding the previous rollback record.
 8. Checks that the managed file has not changed since V4Dns applied it before manual rollback.
 
-For `systemd-resolved`, `DNS=` configures global DNS servers that are used alongside suitable per-link DNS servers. `FallbackDNS=` is used only when no other DNS server information is known; it is **not** a conventional failover list that is automatically tried whenever a primary server stops responding. See the [official systemd resolved.conf documentation](https://www.freedesktop.org/software/systemd/man/latest/resolved.conf.html).
+For `systemd-resolved`, `DNS=` configures global DNS servers that are used alongside suitable per-link DNS servers. Other global `DNS=` entries can also be merged into the effective list. V4Dns leaves those administrator-managed files alone; an unexpected effective DNS list causes the change to be rolled back. `FallbackDNS=` is used only when no other DNS server information is known; it is **not** a conventional failover list that is automatically tried whenever a primary server stops responding. See the [official systemd resolved.conf documentation](https://www.freedesktop.org/software/systemd/man/latest/resolved.conf.html).
 
 ## Safety boundaries
 

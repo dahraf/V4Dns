@@ -137,6 +137,7 @@ func TestResolvedSecureHostedVM(t *testing.T) {
 	if _, err := os.Stat(ResolvedDropIn); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("rollback did not restore the clean state: %v", err)
 	}
+	verifyBrowserSetupOnVM(t, ctx, binaryPath)
 }
 
 func startSecureVMFixture(t *testing.T) {

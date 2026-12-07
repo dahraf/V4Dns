@@ -28,9 +28,10 @@ const (
 )
 
 type ApplyOptions struct {
-	Config string
-	DryRun bool
-	Secure bool
+	Config   string
+	DryRun   bool
+	Secure   bool
+	Security *ResolvedSecurity
 }
 
 type state struct {
@@ -56,6 +57,12 @@ func ApplySystemdResolved(ctx context.Context, opts ApplyOptions) error {
 	}
 	return applyResolvedDropIn(ctx, resolvedFiles{ResolvedDropIn, StateFile, BackupDir}, opts.Config,
 		restartResolved, func(ctx context.Context) error {
+			if opts.Security != nil {
+				if err := verifyEffectiveResolvedDNS(ctx, opts.Config); err != nil {
+					return err
+				}
+				return verifyResolvedPolicy(ctx, runResolvectl, *opts.Security)
+			}
 			return VerifySystemdResolved(ctx, opts.Config, opts.Secure)
 		})
 }
@@ -115,17 +122,21 @@ func checkSystemdResolvedHost(ctx context.Context) (string, error) {
 }
 
 func VerifySystemdResolved(ctx context.Context, config string, secure bool) error {
-	output, err := resolvedDNSOutput(ctx)
-	if err != nil {
-		return err
-	}
-	if err := checkResolvedDNS(config, output); err != nil {
+	if err := verifyEffectiveResolvedDNS(ctx, config); err != nil {
 		return err
 	}
 	if secure {
 		return verifyResolvedSecurity(ctx, runResolvectl)
 	}
 	return verifySystemDNS(ctx)
+}
+
+func verifyEffectiveResolvedDNS(ctx context.Context, config string) error {
+	output, err := resolvedDNSOutput(ctx)
+	if err != nil {
+		return err
+	}
+	return checkResolvedDNS(config, output)
 }
 
 type resolvedFiles struct {

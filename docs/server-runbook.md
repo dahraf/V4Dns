@@ -54,6 +54,43 @@ exact configuration before asking for one confirmation. Enter `y` or
 configuration needs no change. Runtime DNS verification and rollback
 still run through the same provider as the manual apply command.
 
+## Use the temporary browser panel
+
+From your own computer, open the SSH session and forward the local port
+to the server's loopback listener:
+
+```sh
+ssh -t -L 8765:127.0.0.1:8765 user@SERVER 'sudo v4dns setup --web'
+```
+
+From a reviewed source checkout on the server, the equivalent command is
+`bash scripts/setup.sh --web` inside that same SSH tunnel. Replace the port
+in both the forwarding rule and `--port` if 8765 is already in use.
+
+Open the full `http://127.0.0.1:8765/#…` URL printed in the terminal.
+The listener is available only on the server loopback interface. The
+session token is required for API access, and the panel stops after 15
+minutes, when you close the session in the panel, or when the process
+receives an interrupt.
+
+New setups preselect Google and Cloudflare, automatic IPv6, strict DoT
+and strict DNSSEC. The advanced section includes fallback DNS, domain
+routing, LLMNR, mDNS, cache, the stub listeners, hosts-file lookups,
+single-label lookups, stale retention and record-type filtering.
+The default option leaves that setting to systemd or the host's other
+administrator-managed configuration. Support is checked against the
+installed systemd version. Additional listeners accept loopback addresses
+and explicit ports of 1024 or higher. Turning off primary UDP is blocked
+when the host's resolv.conf points to the stub.
+
+Select the intended options, click **Review**, then confirm the exact
+drop-in. Any change to the form invalidates the displayed review. The
+server also rejects a stale review when the managed file or resolver
+ownership has changed. Applying updates only the V4Dns drop-in. Existing
+per-link DNS on stock Hetzner images still blocks apply until the
+administrator resolves that ownership conflict. See the
+[systemd configuration reference](https://www.freedesktop.org/software/systemd/man/latest/resolved.conf.html).
+
 ## Preview and apply the secure profile manually
 
 ```sh

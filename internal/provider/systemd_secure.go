@@ -42,25 +42,47 @@ func readResolvedSecurity(ctx context.Context, run func(context.Context, ...stri
 }
 
 func verifyResolvedSecurity(ctx context.Context, run func(context.Context, ...string) (string, error)) error {
+	return verifyResolvedPolicy(ctx, run, ResolvedSecurity{DNSOverTLS: "yes", DNSSEC: "yes"})
+}
+
+func verifyResolvedPolicy(ctx context.Context, run func(context.Context, ...string) (string, error), expected ResolvedSecurity) error {
 	status, err := readResolvedSecurity(ctx, run)
 	if err != nil {
 		return err
 	}
-	if status.DNSOverTLS != "yes" || status.DNSSEC != "yes" {
-		return fmt.Errorf("expected strict global DNSOverTLS=yes and DNSSEC=yes, got %q and %q", status.DNSOverTLS, status.DNSSEC)
+	if status != expected {
+		if expected.DNSOverTLS == "yes" && expected.DNSSEC == "yes" {
+			return fmt.Errorf("expected strict global DNSOverTLS=yes and DNSSEC=yes, got %q and %q", status.DNSOverTLS, status.DNSSEC)
+		}
+		return fmt.Errorf("expected global DNSOverTLS=%s and DNSSEC=%s, got %q and %q", expected.DNSOverTLS, expected.DNSSEC, status.DNSOverTLS, status.DNSSEC)
 	}
 
 	query := func(name string) (string, error) {
 		return run(ctx, "--cache=no", "--legend=yes", "--type=A", "query", name)
 	}
-	positive, err := query("isc.org.")
-	if err != nil {
-		return fmt.Errorf("signed DNS verification query failed: %w", err)
+	if expected.DNSSEC != "yes" && expected.DNSOverTLS != "yes" {
+		return verifySystemDNS(ctx)
 	}
-	for _, proof := range []string{"Information acquired via protocol DNS", "Data is authenticated: yes", "Data was acquired via local or encrypted transport: yes", "Data from: network"} {
+	name := "example.com."
+	required := []string{"Information acquired via protocol DNS", "Data from: network"}
+	if expected.DNSSEC == "yes" {
+		name = "isc.org."
+		required = append(required, "Data is authenticated: yes")
+	}
+	if expected.DNSOverTLS == "yes" {
+		required = append(required, "Data was acquired via local or encrypted transport: yes")
+	}
+	positive, err := query(name)
+	if err != nil {
+		return fmt.Errorf("DNS verification query failed: %w", err)
+	}
+	for _, proof := range required {
 		if !strings.Contains(positive, proof) {
-			return fmt.Errorf("signed DNS verification did not prove %q", proof)
+			return fmt.Errorf("DNS verification did not prove %q", proof)
 		}
+	}
+	if expected.DNSSEC != "yes" {
+		return nil
 	}
 	negative, err := query("dnssec-failed.org.")
 	if ctx.Err() != nil {

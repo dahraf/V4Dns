@@ -18,6 +18,8 @@ import (
 
 func runSetup(args []string) error {
 	fs := flag.NewFlagSet("setup", flag.ContinueOnError)
+	web := fs.Bool("web", false, "start a temporary loopback-only browser setup")
+	port := fs.Int("port", 8765, "local port for --web")
 	ipv6 := fs.String("ipv6", "auto", "IPv6 mode: auto, on, or off")
 	v4 := fs.String("dns-v4", "", "comma-separated IPv4 IP#certificate-hostname endpoints")
 	v6 := fs.String("dns-v6", "", "comma-separated IPv6 IP#certificate-hostname endpoints")
@@ -37,29 +39,19 @@ func runSetup(args []string) error {
 	if err != nil {
 		return err
 	}
-	snapshot, err := system.Detect("/")
+	snapshot, err := setupHost()
 	if err != nil {
 		return err
 	}
-	if snapshot.ResolverManager != system.ResolverSystemdResolved {
-		return fmt.Errorf("secure setup requires systemd-resolved ownership; detected %s. Run 'v4dns doctor' for details", snapshot.ResolverManager)
+	if *web {
+		return serveSetup(snapshot, p, *ipv6, *port)
 	}
-	if !snapshot.IsRoot {
-		return errors.New("setup requires root; run 'sudo v4dns setup'")
-	}
-
 	ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
 	defer cancel()
 	fmt.Printf("Checking %s (%s) with systemd-resolved.\n", valueOr(snapshot.OSName, "Linux"), snapshot.Architecture)
-	current, err := provider.CheckSystemdResolvedSetup(ctx)
+	current, err := inspectSetup(ctx)
 	if err != nil {
 		return err
-	}
-	if _, err := os.Lstat(provider.NetworkManagerStateFile); !errors.Is(err, os.ErrNotExist) {
-		if err != nil {
-			return fmt.Errorf("inspect existing NetworkManager rollback state: %w", err)
-		}
-		return errors.New("a NetworkManager rollback record exists; resolve it before secure setup")
 	}
 	fmt.Println("Checking authenticated DNS-over-TLS reachability on TCP/853.")
 	selected, useIPv6, err := probeDNSProfile(ctx, snapshot, *ipv6, p)
@@ -98,25 +90,57 @@ func runSetup(args []string) error {
 		return nil
 	}
 
+	if err := commitSetup(context.Background(), current, provider.ApplyOptions{Config: config, Secure: true}); err != nil {
+		return err
+	}
+	fmt.Println("Secure DNS applied and verified. To restore the previous DNS settings, run 'sudo v4dns rollback'.")
+	return nil
+}
+
+func setupHost() (system.Snapshot, error) {
+	snapshot, err := system.Detect("/")
+	if err != nil {
+		return snapshot, err
+	}
+	if snapshot.ResolverManager != system.ResolverSystemdResolved {
+		return snapshot, fmt.Errorf("setup requires systemd-resolved ownership; detected %s. Run 'v4dns doctor' for details", snapshot.ResolverManager)
+	}
+	if !snapshot.IsRoot {
+		return snapshot, errors.New("setup requires root; run 'sudo v4dns setup'")
+	}
+	return snapshot, nil
+}
+
+func inspectSetup(ctx context.Context) (string, error) {
+	current, err := provider.CheckSystemdResolvedSetup(ctx)
+	if err != nil {
+		return "", err
+	}
+	if _, err := os.Lstat(provider.NetworkManagerStateFile); !errors.Is(err, os.ErrNotExist) {
+		if err != nil {
+			return "", fmt.Errorf("inspect existing NetworkManager rollback state: %w", err)
+		}
+		return "", errors.New("a NetworkManager rollback record exists; resolve it before setup")
+	}
+	return current, nil
+}
+
+func commitSetup(ctx context.Context, reviewedCurrent string, options provider.ApplyOptions) error {
 	lock, err := lockMutation()
 	if err != nil {
 		return err
 	}
 	defer lock.Close()
-	applyCtx, stop := context.WithTimeout(context.Background(), 25*time.Second)
+	applyCtx, stop := context.WithTimeout(ctx, 25*time.Second)
 	defer stop()
-	latest, err := provider.CheckSystemdResolvedSetup(applyCtx)
+	latest, err := inspectSetup(applyCtx)
 	if err != nil {
 		return err
 	}
-	if latest != current {
+	if latest != reviewedCurrent {
 		return errors.New("DNS configuration changed during review; rerun setup to review the current settings")
 	}
-	if err := provider.ApplySystemdResolved(applyCtx, provider.ApplyOptions{Config: config, Secure: true}); err != nil {
-		return err
-	}
-	fmt.Println("Secure DNS applied and verified. To restore the previous DNS settings, run 'sudo v4dns rollback'.")
-	return nil
+	return provider.ApplySystemdResolved(applyCtx, options)
 }
 
 func confirmSetup(input io.Reader, output io.Writer) (bool, error) {

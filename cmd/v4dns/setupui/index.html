@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>V4Dns | تنظیم DNS سرور</title>
+  <link rel="stylesheet" href="/setup.css">
+  <script defer src="/setup.js"></script>
+</head>
+<body>
+  <main>
+    <header class="page-header">
+      <div>
+        <span class="brand" dir="ltr">V4Dns</span>
+        <h1>تنظیم DNS سرور</h1>
+        <p id="host" class="muted" dir="ltr">systemd-resolved</p>
+      </div>
+      <button id="close" type="button" class="quiet" disabled>بستن نشست</button>
+    </header>
+
+    <p id="status" role="status" aria-live="polite" tabindex="-1" class="status">در حال اتصال به نشست محلی…</p>
+
+    <form id="settings" hidden>
+      <fieldset id="fields">
+        <section class="panel" aria-labelledby="resolvers-heading">
+          <h2 id="resolvers-heading">Resolverهای اصلی</h2>
+          <div class="grid">
+            <label>IPv4<input name="dns_v4" dir="ltr" spellcheck="false" autocomplete="off"></label>
+            <label>IPv6<input name="dns_v6" dir="ltr" spellcheck="false" autocomplete="off"></label>
+          </div>
+          <p class="hint" id="endpoint-help">آدرس‌ها را با کاما جدا کنید. برای DoT سخت‌گیرانه، قالب <code dir="ltr">IP#hostname</code> را وارد کنید.</p>
+          <label class="short">سیاست IPv6
+            <select name="ipv6">
+              <option value="auto">خودکار، در صورت دسترسی</option>
+              <option value="on">الزامی</option>
+              <option value="off">غیرفعال</option>
+            </select>
+          </label>
+        </section>
+
+        <section class="panel" aria-labelledby="security-heading">
+          <h2 id="security-heading">امنیت و حریم خصوصی</h2>
+          <div class="grid">
+            <label>DNS-over-TLS
+              <select name="dns_over_tls">
+                <option value="yes">روشن، با احراز هویت</option>
+                <option value="opportunistic">در صورت امکان، بدون الزام احراز هویت</option>
+                <option value="no">خاموش</option>
+              </select>
+            </label>
+            <label>DNSSEC
+              <select name="dnssec">
+                <option value="yes">روشن، اعتبارسنجی سخت‌گیرانه</option>
+                <option value="allow-downgrade">اعتبارسنجی در صورت پشتیبانی</option>
+                <option value="no">خاموش</option>
+              </select>
+            </label>
+          </div>
+        </section>
+
+        <details class="panel">
+          <summary>تنظیمات پیشرفتهٔ systemd-resolved</summary>
+          <div class="advanced">
+            <label class="short">FallbackDNS
+              <select name="fallback">
+                <option value="none">خالی</option>
+                <option value="system">پیش‌فرض سیستم</option>
+                <option value="custom">آدرس‌های سفارشی</option>
+              </select>
+            </label>
+            <p class="hint">Fallback تنها وقتی استفاده می‌شود که resolver دیگری برای سرویس تعریف نشده باشد.</p>
+            <div class="grid" id="fallback-fields" hidden>
+              <label>Fallback IPv4<input name="fallback_v4" dir="ltr" spellcheck="false"></label>
+              <label>Fallback IPv6<input name="fallback_v6" dir="ltr" spellcheck="false"></label>
+            </div>
+            <div id="options" class="option-list"></div>
+          </div>
+        </details>
+
+        <div class="actions">
+          <button type="submit" class="primary">بررسی و پیش‌نمایش</button>
+        </div>
+      </fieldset>
+    </form>
+
+    <section id="review" class="panel review" aria-labelledby="review-heading" hidden>
+      <h2 id="review-heading" tabindex="-1">بازبینی تغییرات</h2>
+      <p class="hint">پس از تأیید، <bdi>systemd-resolved</bdi> بازراه‌اندازی می‌شود. در صورت شکست بررسی DNS، V4Dns تنظیم قبلی را بازیابی می‌کند.</p>
+      <p id="notice" class="hint"></p>
+      <details id="current-details" hidden>
+        <summary>تنظیمات فعلی V4Dns</summary>
+        <pre id="current" dir="ltr"></pre>
+      </details>
+      <pre id="config" dir="ltr" aria-label="تنظیم پیشنهادی"></pre>
+      <button id="apply" type="button" class="primary">تأیید و اعمال DNS</button>
+    </section>
+  </main>
+</body>
+</html>

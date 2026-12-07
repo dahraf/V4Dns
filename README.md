@@ -36,7 +36,7 @@ V4Dns is a small Go-based host utility designed to detect the active DNS stack, 
 | resolvconf/openresolv provider | Detected; not yet modified |
 | Static `/etc/resolv.conf` provider | Detected; not yet modified |
 | One-line installer and signed release verification | Planned; do not pipe an unverified installer into a root shell |
-| Local graphical interface | Not planned for the initial release; CLI is the primary interface |
+| Temporary browser setup | Loopback-only UI over SSH with one reviewed confirmation |
 
 ## Quick start (source)
 
@@ -78,10 +78,26 @@ Google and Cloudflare with strict DNSSEC. Use `--ipv6 on` to require IPv6
 reachability or `--ipv6 off` to configure IPv4 only. A refusal describes the
 blocking condition. See the [server runbook](docs/server-runbook.md).
 
+### Browser setup over SSH
+
+If the binary is installed, start a temporary browser session with one
+command from your computer:
+
+```bash
+ssh -t -L 8765:127.0.0.1:8765 user@SERVER 'sudo v4dns setup --web'
+```
+
+Open the private URL printed by the command. V4Dns defaults to the tested
+secure profile and offers advanced controls for the settings available on
+your version of systemd. The browser reviews the exact drop-in before
+the apply button becomes available. The session closes after 15 minutes
+or when you choose to close it. See the [server runbook](docs/server-runbook.md).
+
 ## Commands
 
 ```text
 v4dns setup [--ipv6 auto|on|off]
+v4dns setup --web [--port 8765]
 v4dns doctor [--json]
 v4dns plan [--ipv6 auto|on|off]
 v4dns plan --connection UUID

@@ -17,6 +17,9 @@ cleanup() {
     sudo resolvectl dns || true
     sudo journalctl -u systemd-resolved -n 25 --no-pager || true
   fi
+  if [[ ${ipv6_link_created:-false} == true ]]; then
+    sudo ip link delete "$ipv6_link" || true
+  fi
   sudo rm -f -- "$baseline" "$service_override"
   sudo systemctl daemon-reload || true
   sudo systemctl restart systemd-resolved || true
@@ -47,3 +50,13 @@ sudo systemctl daemon-reload
 sudo systemctl restart systemd-resolved
 "$work/v4dns" plan --ipv6 off
 sudo env V4DNS_VM_BIN="$work/v4dns" V4DNS_RESOLVED_VM=1 GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted "$work/resolved.test" -test.v -test.run '^TestResolved(HostedVM|SecureHostedVM)$' -test.timeout=120s
+
+# Exercise an IPv6-only upstream profile without adding a default to the
+# runner's main table or relying on the runner having public IPv6 access.
+ipv6_link=v4dnsci6
+sudo ip link add "$ipv6_link" type dummy
+ipv6_link_created=true
+sudo ip link set "$ipv6_link" up
+sudo ip -6 addr add fd42:1745:57::53/64 dev "$ipv6_link" nodad
+sudo ip -6 route add default dev "$ipv6_link" table 17457
+sudo env V4DNS_VM_BIN="$work/v4dns" V4DNS_RESOLVED_VM=1 GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted "$work/resolved.test" -test.v -test.run '^TestResolvedIPv6HostedVM$' -test.timeout=55s

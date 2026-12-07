@@ -119,9 +119,62 @@ func TestResolvedHostedVM(t *testing.T) {
 	}
 }
 
+func TestResolvedIPv6HostedVM(t *testing.T) {
+	if os.Getenv("V4DNS_RESOLVED_VM") != "1" {
+		t.Skip("requires the isolated systemd-resolved VM job")
+	}
+	if os.Getenv("GITHUB_ACTIONS") != "true" || os.Getenv("RUNNER_ENVIRONMENT") != "github-hosted" || os.Geteuid() != 0 {
+		t.Fatal("refusing to alter DNS outside the disposable GitHub-hosted runner")
+	}
+	const upstream = "fd42:1745:57::53"
+	for _, path := range []string{ResolvedDropIn, StateFile} {
+		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("test needs a clean host, existing or inaccessible path %s: %v", path, err)
+		}
+	}
+	t.Cleanup(func() {
+		for _, path := range []string{ResolvedDropIn, StateFile} {
+			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("cleanup %s: %v", path, err)
+			}
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := restartResolved(ctx); err != nil {
+			t.Errorf("cleanup restart: %v", err)
+		}
+	})
+	runNXDomainFixture(t, net.JoinHostPort(upstream, "53"))
+	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
+	defer cancel()
+	binaryPath := os.Getenv("V4DNS_VM_BIN")
+	run := func(args ...string) {
+		t.Helper()
+		output, err := exec.CommandContext(ctx, binaryPath, args...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("v4dns %v: %v\n%s", args, err, output)
+		}
+		t.Logf("%s", output)
+	}
+	run("apply", "--dns-v6", upstream, "--ipv6", "on", "--yes")
+	output, err := resolvedDNSOutput(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := checkResolvedDNS("[Resolve]\nDNS="+upstream+"\n", output); err != nil {
+		t.Fatalf("%v\n%s", err, output)
+	}
+	run("rollback")
+	for _, path := range []string{ResolvedDropIn, StateFile} {
+		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("expected %s to be absent after rollback: %v", path, err)
+		}
+	}
+}
+
 func runNXDomainFixture(t *testing.T, address string) {
 	t.Helper()
-	conn, err := net.ListenPacket("udp4", address)
+	conn, err := net.ListenPacket("udp", address)
 	if err != nil {
 		t.Fatal(err)
 	}

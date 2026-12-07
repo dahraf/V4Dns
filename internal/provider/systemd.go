@@ -55,6 +55,11 @@ func ApplySystemdResolved(ctx context.Context, opts ApplyOptions) error {
 	if os.Geteuid() != 0 {
 		return errors.New("apply requires root; rerun with sudo")
 	}
+	if journal, err := readInstallJournal(); err != nil {
+		return err
+	} else if journal.Active != "" || journal.Pending != "" {
+		return errors.New("terminal setup manages this host; use v4dns setup or v4dns rollback")
+	}
 	if _, err := checkSystemdResolvedHost(ctx); err != nil {
 		return err
 	}
@@ -75,12 +80,23 @@ func CheckSystemdResolvedSetup(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return checkResolvedGlobalConfiguration(output)
+}
+
+func checkResolvedGlobalConfiguration(output string) (string, error) {
 	current, err := readManagedResolvedDropIn(ResolvedDropIn)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return "", err
 	}
 	if len(current) > 0 {
-		if err := checkResolvedDNS(string(current), output); err != nil {
+		var global string
+		for _, record := range parseResolvedDNS(output) {
+			if record.scope == "Global" {
+				global = "Global: " + strings.Join(record.servers, " ")
+				break
+			}
+		}
+		if err := checkResolvedDNS(string(current), global); err != nil {
 			return "", fmt.Errorf("active DNS differs from the existing managed drop-in: %w", err)
 		}
 		return string(current), nil
@@ -98,6 +114,17 @@ func CheckSystemdResolvedSetup(ctx context.Context) (string, error) {
 }
 
 func checkSystemdResolvedHost(ctx context.Context) (string, error) {
+	output, err := inspectResolvedOwnership(ctx)
+	if err != nil {
+		return "", err
+	}
+	if perLinkDNS := parseResolvedPerLinkDNS(output); len(perLinkDNS) > 0 {
+		return "", fmt.Errorf("%w (%s); global DNS would coexist with them. No changes were made. Configure the owning network manager or remove the per-link DNS source first", ErrPerLinkDNSActive, strings.Join(perLinkDNS, "; "))
+	}
+	return output, nil
+}
+
+func inspectResolvedOwnership(ctx context.Context) (string, error) {
 	if err := requireActiveService("systemd-resolved"); err != nil {
 		return "", err
 	}
@@ -114,9 +141,6 @@ func checkSystemdResolvedHost(ctx context.Context) (string, error) {
 	output, err := resolvedDNSOutput(ctx)
 	if err != nil {
 		return "", fmt.Errorf("cannot inspect systemd-resolved per-link DNS; refusing to apply global DNS settings: %w", err)
-	}
-	if perLinkDNS := parseResolvedPerLinkDNS(output); len(perLinkDNS) > 0 {
-		return "", fmt.Errorf("%w (%s); global DNS would coexist with them. No changes were made. Configure the owning network manager or remove the per-link DNS source first", ErrPerLinkDNSActive, strings.Join(perLinkDNS, "; "))
 	}
 	return output, nil
 }

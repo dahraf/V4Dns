@@ -40,7 +40,10 @@ func TestResolvedNativeLinkGuard(t *testing.T) {
 		t.Fatal("terminal guard test requires the V4Dns CLI path")
 	}
 	command := "'" + strings.ReplaceAll(binary, "'", "'\\''") + "' setup --ipv6 off"
-	out, sent, err := runSetupOnPTY(ctx, command, "Inspect active DNS and exit", "\x1b[B\r")
+	out, sent, err := runSetupStepsOnPTY(ctx, command,
+		terminalPrompt{"Install / review DNS configuration", "\r"},
+		terminalPrompt{"Inspect active DNS and exit", "\x1b[B\x1b[B\r"},
+	)
 	if err != nil || !sent {
 		t.Fatalf("inspect active DNS from blocked setup: %v\n%s", err, out)
 	}

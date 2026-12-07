@@ -148,12 +148,17 @@ func splitSetupEndpoints(value string) (string, string) {
 }
 
 func prepareSetupPlan(ctx context.Context, snapshot system.Snapshot, systemdVersion int, form setupSettings) (setupPlan, error) {
-	var plan setupPlan
-	var err error
-	plan.current, err = inspectSetup(ctx)
+	current, err := inspectSetup(ctx)
 	if err != nil {
-		return plan, err
+		return setupPlan{}, err
 	}
+	plan, err := buildSetupPlan(ctx, snapshot, systemdVersion, form)
+	plan.current = current
+	return plan, err
+}
+
+func buildSetupPlan(ctx context.Context, snapshot system.Snapshot, systemdVersion int, form setupSettings) (setupPlan, error) {
+	var plan setupPlan
 	plan.security = provider.ResolvedSecurity{DNSOverTLS: form.DNSOverTLS, DNSSEC: form.DNSSEC}
 	if !slices.Contains([]string{"yes", "no", "opportunistic"}, form.DNSOverTLS) ||
 		!slices.Contains([]string{"yes", "no", "allow-downgrade"}, form.DNSSEC) {

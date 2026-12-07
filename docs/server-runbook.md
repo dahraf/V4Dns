@@ -53,23 +53,41 @@ toolchain and verify its SHA-256 checksum when Go is absent or older than
 proxy. The compiler stays in temporary storage and the binary remains in
 the checkout at `bin/v4dns` for future use and rollback.
 
-The menu checks systemd-resolved ownership, competing DNS sources and
-resolver reachability, then displays the exact drop-in. Use arrow keys
-and Enter to choose an action. **Exit without applying** is the safe
-default. Resolver settings, DoT, DNSSEC, IPv6 and the advanced options are
-editable in the menu. A change runs a new review. The existing managed
-settings are loaded when available, so you can also reopen the menu to
-change a working setup. Applying requires selecting the reviewed
-configuration and uses the same verification and rollback as the manual
-apply command.
+The menu has three paths:
 
-If a provider owns per-link DNS, the guided flow displays the conflicting
-entries and withholds apply. The guided tool cannot assume a global
-profile is safe on an unsupported or ambiguous resolver stack. Use
-`v4dns doctor` for read-only inspection. For a minimal terminal or a
-terminal that exposes only basic input, V4Dns uses the text-only prompt
-automatically when the terminal type is absent or `dumb`. You can also
-request it with `sudo v4dns setup --plain`.
+- **Install / review DNS configuration** checks resolver ownership,
+  reachability and policy, then shows the exact proposed drop-ins.
+  **Exit without applying** is selected on the review screen by default.
+- **Backups and restore** lists the time, ID and targeted files for each
+  install backup. Restore the latest active backup first. You can then
+  restore earlier active backups in order. A restore refuses to overwrite
+  administrator changes made after installation.
+- **Advanced settings** changes the DNS servers, DoT, DNSSEC, IPv6 and
+  supported resolved.conf options before reviewing the installation.
+
+Before writing any drop-in, V4Dns saves the previous contents and modes
+of the targeted files, the resolv.conf link and DNS data, effective DNS
+diagnostics and resolved policy. On a networkd installation the backup
+also captures the active network file, assigned addresses and default
+routes for comparison. Backups are root-only under
+`/var/lib/v4dns/installs/<id>/backup.json`. This is a DNS backup.
+
+On a supported networkd server with one DNS-supplying default-route link
+and an exact name match in the network configuration, the reviewed plan
+can add a separate DNS-only networkd drop-in. It clears link DNS and
+disables DNS received from DHCP and router advertisements so the global
+profile can take effect. Install checks the interface addresses and
+default routes after reload. Keep console access available during
+installation on a remote server because networkd can reconfigure the
+link briefly. Existing route domains, multiple DNS-supplying links,
+conflicting files and ambiguous ownership require manual review.
+
+Failed verification triggers automatic restoration. A temporary systemd
+timer also retries a pending operation if the terminal process exits
+unexpectedly during the current boot. If the machine reboots with a
+pending operation, use **Backups and restore** or `v4dns rollback` to
+resume recovery. For a minimal terminal or explicit text-only workflow,
+`v4dns setup --plain` retains the basic resolved-only confirmation.
 
 ## Use the temporary browser panel
 

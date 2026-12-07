@@ -29,7 +29,7 @@ func launchSetupTUI(p profile.DNSProfile, ipv6 string, restoreExisting bool) err
 	defer stop()
 	err = runSetupTUI(ctx, terminal, p, ipv6, restoreExisting)
 	if errors.Is(err, huh.ErrUserAborted) || (err != nil && errors.Is(err, huh.ErrTimeout) && ctx.Err() != nil) || errors.Is(err, context.Canceled) {
-		fmt.Fprintln(terminal, "Setup canceled. No DNS changes were made.")
+		fmt.Fprintln(terminal, "Setup closed.")
 		return nil
 	}
 	return err
@@ -46,89 +46,203 @@ func runSetupTUI(ctx context.Context, terminal *os.File, p profile.DNSProfile, i
 		fmt.Fprintf(terminal, "V4Dns build %s (%s)\n", version, commit)
 	}
 	fmt.Fprintln(terminal)
-	if snapshot.ResolverManager != system.ResolverSystemdResolved {
-		fmt.Fprintln(terminal, "Guided setup requires systemd-resolved ownership. Run 'v4dns doctor' to inspect this host.")
-		return fmt.Errorf("DNS setup unavailable with %s", snapshot.ResolverManager)
-	}
 	if !snapshot.IsRoot {
 		return errors.New("setup requires root; run 'sudo v4dns setup'")
 	}
 	version, err := detectSystemdVersion(ctx)
-	if err != nil {
+	if err != nil && snapshot.ResolverManager == system.ResolverSystemdResolved {
 		return err
 	}
 	settings := initialSetupSettings(ctx, p, ipv6, restoreExisting)
 	for {
-		fmt.Fprintln(terminal, "Checking resolver ownership, security policy and DNS reachability…")
-		preflight, cancel := context.WithTimeout(ctx, 35*time.Second)
-		plan, planErr := prepareSetupPlan(preflight, snapshot, version, settings)
-		alreadyActive := planErr == nil && plan.config == plan.current
-		if alreadyActive {
-			if err := provider.VerifySystemdResolvedPolicy(preflight, plan.config, plan.security); err != nil {
-				planErr = fmt.Errorf("existing DNS did not pass runtime verification: %w", err)
-			}
-		}
-		cancel()
-
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		choices := []huh.Option[string]{huh.NewOption("Exit without applying", "exit")}
-		title, description := "Review complete", ""
-		if planErr != nil {
-			title = "Setup blocked"
-			description, _, _ = strings.Cut(planErr.Error(), "\n")
-			if errors.Is(planErr, provider.ErrPerLinkDNSActive) {
-				description = "An interface already supplies DNS.\nInspect active DNS to see the source."
-			}
-			choices = append(choices,
-				huh.NewOption("Inspect active DNS and exit", "diagnostics"),
-				huh.NewOption("Run the checks again", "review"),
-			)
-		} else if alreadyActive {
-			title = "DNS configuration is active and verified"
-		} else {
-			fmt.Fprintf(terminal, "\nProposed configuration for %s\n\n%s\n", provider.ResolvedDropIn, plan.config)
-			if plan.notice != "" {
-				fmt.Fprintln(terminal, plan.notice)
-			}
-			fmt.Fprintln(terminal, "Applying restarts systemd-resolved and verifies DNS. Failed verification restores the previous settings.")
-			choices = append(choices, huh.NewOption("Apply the reviewed DNS configuration", "apply"))
-		}
-		choices = append(choices, huh.NewOption("Edit resolvers and security", "edit"), huh.NewOption("Advanced resolved.conf settings", "advanced"))
-		action := "exit"
+		action := "install"
 		if err := runTUIForm(ctx, terminal, huh.NewGroup(huh.NewSelect[string]().
-			Title(title).Description(description).Options(choices...).Value(&action))); err != nil {
+			Title("V4Dns menu").Options(
+			huh.NewOption("Install / review DNS configuration", "install"),
+			huh.NewOption("Backups and restore", "backups"),
+			huh.NewOption("Advanced settings", "advanced"),
+			huh.NewOption("Exit", "exit"),
+		).Value(&action))); err != nil {
 			return err
 		}
 		switch action {
-		case "apply":
-			if planErr != nil {
-				return planErr
-			}
-			if err := applyReviewedSetup(snapshot, plan); err != nil {
+		case "install":
+			done, err := installFromTUI(ctx, terminal, snapshot, version, settings)
+			if err != nil || done {
 				return err
 			}
-			executable, err := os.Executable()
-			if err != nil {
-				executable = "v4dns"
-			}
-			fmt.Fprintf(terminal, "DNS applied and verified. To restore the previous settings, run %q rollback.\n", executable)
-			return nil
-		case "exit":
-			fmt.Fprintln(terminal, "Setup closed. No DNS changes were made.")
-			return nil
-		case "diagnostics":
-			fmt.Fprintf(terminal, "\nSetup blocked: %s\n\n", planErr)
-			return runDoctor(nil)
-		case "edit":
-			if err := editTUISettings(ctx, terminal, &settings); err != nil {
+		case "backups":
+			if err := restoreFromTUI(ctx, terminal); err != nil {
 				return err
 			}
 		case "advanced":
-			if err := editTUIAdvanced(ctx, terminal, version, &settings); err != nil {
+			if err := advancedTUI(ctx, terminal, version, &settings); err != nil {
 				return err
 			}
+		case "exit":
+			return nil
+		}
+	}
+}
+
+func installFromTUI(ctx context.Context, terminal *os.File, snapshot system.Snapshot, version int, settings setupSettings) (bool, error) {
+	fmt.Fprintln(terminal, "Checking resolver ownership, security policy and DNS reachability…")
+	preflight, cancel := context.WithTimeout(ctx, 35*time.Second)
+	defer cancel()
+	reviewed, planErr := provider.PlanTerminalInstall(preflight)
+	var plan setupPlan
+	if planErr == nil {
+		plan, planErr = buildSetupPlan(preflight, snapshot, version, settings)
+	}
+	alreadyActive := planErr == nil && reviewed.Networkd == nil && plan.config == reviewed.Current
+	if alreadyActive {
+		if err := provider.VerifySystemdResolvedPolicy(preflight, plan.config, plan.security); err != nil {
+			planErr = fmt.Errorf("existing DNS did not pass runtime verification: %w", err)
+		}
+	}
+	cancel()
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+
+	choices := []huh.Option[string]{huh.NewOption("Exit without applying", "exit"), huh.NewOption("Back to V4Dns menu", "back")}
+	title, description := "Review complete", ""
+	if planErr != nil {
+		title = "Setup blocked"
+		description, _, _ = strings.Cut(planErr.Error(), "\n")
+		if errors.Is(planErr, provider.ErrPerLinkDNSActive) {
+			description = "An interface already supplies DNS.\nInspect active DNS to see the source."
+		}
+		choices = append(choices, huh.NewOption("Inspect active DNS and exit", "diagnostics"))
+	} else if alreadyActive {
+		title = "DNS configuration is active and verified"
+	} else {
+		fmt.Fprintf(terminal, "\nProposed configuration for %s\n\n%s\n", provider.ResolvedDropIn, plan.config)
+		if plan.notice != "" {
+			fmt.Fprintln(terminal, plan.notice)
+		}
+		if link := reviewed.Networkd; link != nil {
+			fmt.Fprintf(terminal, "Networkd DNS-only override for %s at %s\n\n%s\n", link.Interface, link.Target, provider.NetworkdDNSOverride)
+			fmt.Fprintln(terminal, "Reloading networkd may briefly reconfigure this interface. V4Dns checks its addresses and default routes.")
+		}
+		fmt.Fprintln(terminal, "V4Dns saves the DNS backup before writing, verifies live DNS, and restores the backup on failure.")
+		choices = append(choices, huh.NewOption("Apply the reviewed DNS configuration", "apply"))
+	}
+	action := "exit"
+	if err := runTUIForm(ctx, terminal, huh.NewGroup(huh.NewSelect[string]().
+		Title(title).Description(description).Options(choices...).Value(&action))); err != nil {
+		return false, err
+	}
+	switch action {
+	case "back":
+		return false, nil
+	case "diagnostics":
+		fmt.Fprintf(terminal, "\nSetup blocked: %s\n\n", planErr)
+		return true, runDoctor(nil)
+	case "apply":
+		if planErr != nil {
+			return false, planErr
+		}
+		lock, err := lockMutation()
+		if err != nil {
+			return false, err
+		}
+		defer lock.Close()
+		applyCtx, stop := context.WithTimeout(context.Background(), 55*time.Second)
+		defer stop()
+		id, err := provider.ApplyTerminalInstall(applyCtx, reviewed, plan.config, plan.security)
+		if err != nil {
+			return false, err
+		}
+		executable, err := os.Executable()
+		if err != nil {
+			executable = "v4dns"
+		}
+		fmt.Fprintf(terminal, "DNS applied and verified. Backup %s. Restore from Backups or run %q rollback.\n", id, executable)
+		return true, nil
+	default:
+		fmt.Fprintln(terminal, "Setup closed. No DNS changes were made.")
+		return true, nil
+	}
+}
+
+func restoreFromTUI(ctx context.Context, terminal *os.File) error {
+	backups, err := provider.ListInstallBackups()
+	if err != nil {
+		return err
+	}
+	var active *provider.InstallBackup
+	for _, backup := range backups {
+		status := "history"
+		if backup.Pending {
+			status = "recovery pending"
+			latest := backup
+			active = &latest
+		} else if backup.Current {
+			status = "active"
+			if active == nil {
+				latest := backup
+				active = &latest
+			}
+		}
+		fmt.Fprintf(terminal, "%s  %s  %s\n", backup.Time.Local().Format(time.RFC3339), backup.ID, status)
+		for _, path := range backup.Paths {
+			fmt.Fprintf(terminal, "  %s\n", path)
+		}
+	}
+	choices := []huh.Option[string]{huh.NewOption("Back to V4Dns menu", "back")}
+	description := "No active V4Dns installation backup. Older setup state can be restored using v4dns rollback."
+	if active != nil {
+		description = "Restore replaces the managed files with the versions recorded in backup " + active.ID + "."
+		choices = append(choices, huh.NewOption("Restore the latest DNS backup", "restore"))
+	}
+	action := "back"
+	if err := runTUIForm(ctx, terminal, huh.NewGroup(huh.NewSelect[string]().
+		Title("V4Dns backups").Description(description).Options(choices...).Value(&action))); err != nil {
+		return err
+	}
+	if action != "restore" || active == nil {
+		return nil
+	}
+	lock, err := lockMutation()
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	restore, cancel := context.WithTimeout(context.Background(), 55*time.Second)
+	defer cancel()
+	handled, err := provider.RollbackTerminalInstall(restore, active.ID)
+	if err != nil {
+		return err
+	}
+	if !handled {
+		return errors.New("active backup changed; reopen Backups")
+	}
+	fmt.Fprintf(terminal, "DNS backup %s restored and verified.\n", active.ID)
+	return nil
+}
+
+func advancedTUI(ctx context.Context, terminal *os.File, version int, settings *setupSettings) error {
+	for {
+		action := "back"
+		if err := runTUIForm(ctx, terminal, huh.NewGroup(huh.NewSelect[string]().Title("Advanced settings").Options(
+			huh.NewOption("Back to V4Dns menu", "back"),
+			huh.NewOption("Edit resolvers, DoT, DNSSEC and IPv6", "dns"),
+			huh.NewOption("Advanced resolved.conf settings", "resolved"),
+		).Value(&action))); err != nil {
+			return err
+		}
+		switch action {
+		case "dns":
+			if err := editTUISettings(ctx, terminal, settings); err != nil {
+				return err
+			}
+		case "resolved":
+			if err := editTUIAdvanced(ctx, terminal, version, settings); err != nil {
+				return err
+			}
+		default:
+			return nil
 		}
 	}
 }

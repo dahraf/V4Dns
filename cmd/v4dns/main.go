@@ -42,6 +42,18 @@ func run(args []string) error {
 		return runApply(args[1:])
 	case "setup":
 		return runSetup(args[1:])
+	case "recover-pending-install":
+		if len(args) != 2 {
+			return errors.New("invalid recovery command")
+		}
+		lock, err := lockMutation()
+		if err != nil {
+			return err
+		}
+		defer lock.Close()
+		ctx, cancel := context.WithTimeout(context.Background(), 55*time.Second)
+		defer cancel()
+		return provider.RecoverPendingTerminalInstall(ctx, args[1])
 	case "rollback":
 		if len(args) != 1 {
 			return errors.New("usage: v4dns rollback")
@@ -51,6 +63,12 @@ func run(args []string) error {
 			return err
 		}
 		defer lock.Close()
+		restore, stop := context.WithTimeout(context.Background(), 55*time.Second)
+		handled, err := provider.RollbackTerminalInstall(restore, "")
+		stop()
+		if handled || err != nil {
+			return err
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
 		_, nmErr := os.Stat(provider.NetworkManagerStateFile)

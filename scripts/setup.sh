@@ -78,5 +78,4 @@ mv -fT -- "$staged" "$binary"
 staged=
 printf 'Built %s\n' "$binary"
 printf 'Rollback command: sudo %q rollback\n' "$binary"
-if (( $# == 0 )); then set -- --review; fi
 "${privilege[@]}" "$binary" setup "$@"

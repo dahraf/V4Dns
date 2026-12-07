@@ -67,5 +67,4 @@ staged=$("${privilege[@]}" mktemp /usr/local/bin/.v4dns-XXXXXXXX)
 "${privilege[@]}" mv -fT -- "$staged" "$destination"
 staged=
 printf 'Installed %s\nDNS settings are reviewed before applying.\n' "$destination"
-if (( $# == 0 )); then set -- --review; fi
 "${privilege[@]}" "$destination" setup "$@"

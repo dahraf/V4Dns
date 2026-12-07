@@ -11,7 +11,8 @@ Once a release has published its binary assets, run the launcher from a
 writable directory on an interactive server terminal:
 
 ```sh
-curl -fsSLo v4dns-install.sh https://github.com/dahraf/V4Dns/releases/latest/download/install.sh && bash v4dns-install.sh
+curl -fsSLo v4dns-install.sh https://github.com/dahraf/V4Dns/releases/latest/download/install.sh
+bash v4dns-install.sh
 ```
 
 The launcher selects the Linux executable for this CPU and checks its
@@ -75,8 +76,10 @@ toolchain and verify its SHA-256 checksum when Go is absent or older than
 proxy. The compiler stays in temporary storage and the binary remains in
 the checkout at `bin/v4dns` for future use and rollback.
 
-The source and packaged launchers open the checks and review directly
-when run without arguments. To return to the menu from an existing
+The source and packaged launchers open the main menu when run without
+arguments. Choose **Install / review DNS configuration** to start the
+checks. Run `v4dns setup --review` to explicitly start at the review.
+To return to the menu from an existing
 installation, use `sudo v4dns` from an interactive terminal. For a
 read-only report, run `v4dns status`.
 

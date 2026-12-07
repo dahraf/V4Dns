@@ -23,6 +23,12 @@ cleanup() {
   sudo rm -f -- "$baseline" "$service_override"
   sudo systemctl daemon-reload || true
   sudo systemctl restart systemd-resolved || true
+  if [[ ${resolv_conf_replaced:-false} == true ]]; then
+    if ! sudo cp -a --remove-destination -- "$work/runner-resolv.conf" /etc/resolv.conf; then
+      echo "Could not restore the runner resolv.conf." >&2
+      result=1
+    fi
+  fi
   sudo rmdir -- "$empty_netif/links" "$empty_netif" 2>/dev/null || true
   rm -rf -- "$work"
   exit "$result"
@@ -93,8 +99,19 @@ PY
 
 go test -c -o "$work/resolved.test" ./internal/provider
 systemctl --version | head -n 1
-"$work/v4dns" doctor
 systemctl is-active --quiet systemd-resolved
+
+# Some GitHub VM images use a regular resolv.conf even with resolved running.
+# This is a resolved-ownership fixture, so give only the disposable runner
+# the stub symlink expected on the target hosts. Production still refuses a
+# static file. Save and restore the exact original file or symlink.
+if [[ $(readlink -f /etc/resolv.conf) != /run/systemd/resolve/stub-resolv.conf ]]; then
+  sudo test -f /run/systemd/resolve/stub-resolv.conf
+  sudo cp -a -- /etc/resolv.conf "$work/runner-resolv.conf"
+  resolv_conf_replaced=true
+  sudo ln -sfn -- /run/systemd/resolve/stub-resolv.conf /etc/resolv.conf
+fi
+"$work/v4dns" doctor
 
 # Run the native DHCP/static ownership fixture once; TLS still runs on both architectures.
 if [[ "$(uname -m)" == x86_64 ]]; then

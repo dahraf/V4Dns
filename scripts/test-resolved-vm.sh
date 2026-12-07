@@ -37,7 +37,7 @@ systemctl is-active --quiet systemd-resolved
 
 # Run the native DHCP/static ownership fixture once; TLS still runs on both architectures.
 if [[ "$(uname -m)" == x86_64 ]]; then
-  bash scripts/test-native-networkd.sh "$work/resolved.test"
+  bash scripts/test-native-networkd.sh "$work/resolved.test" "$work/v4dns"
 fi
 
 # resolved reads systemd-networkd lease DNS from its /run state even when

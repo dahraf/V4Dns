@@ -6,6 +6,7 @@ if [[ ${GITHUB_ACTIONS:-} != true || ${RUNNER_ENVIRONMENT:-} != github-hosted ]]
   exit 1
 fi
 binary=$1
+cli=$2
 network=/run/systemd/network
 dhcp=v4dnsdhcp
 server=v4dnssrv
@@ -131,7 +132,7 @@ wait_for has_dns "$static" 198.51.100.53
 
 # Real per-link entries must block a write, before the secure test later
 # hides lease files for deterministic global-only TLS verification.
-sudo env V4DNS_RESOLVED_VM=1 GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted \
+sudo env V4DNS_VM_BIN="$cli" V4DNS_RESOLVED_VM=1 GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted \
   "$binary" -test.v -test.run '^TestResolvedNativeLinkGuard$' -test.timeout=20s
 
 # Test candidate overrides only on dedicated interfaces, not the VM uplink.

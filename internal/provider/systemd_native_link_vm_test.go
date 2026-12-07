@@ -35,5 +35,26 @@ func TestResolvedNativeLinkGuard(t *testing.T) {
 		t.Fatalf("expected safe refusal of both native DNS sources, got %v", err)
 	}
 	assertClean()
-	t.Log("Native DHCP-provided and static per-link DNS both blocked secure apply without writing managed configuration or state.")
+	binary := os.Getenv("V4DNS_VM_BIN")
+	if binary == "" {
+		t.Fatal("terminal guard test requires the V4Dns CLI path")
+	}
+	command := "'" + strings.ReplaceAll(binary, "'", "'\\''") + "' setup --ipv6 off"
+	out, sent, err := runSetupOnPTY(ctx, command, "Inspect active DNS and exit", "\x1b[B\r")
+	if err != nil || !sent {
+		t.Fatalf("inspect active DNS from blocked setup: %v\n%s", err, out)
+	}
+	for _, want := range []string{
+		"Setup blocked", "An interface already supplies DNS.",
+		"(v4dnsdhcp): 203.0.113.53", "(v4dnsstat): 198.51.100.53",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("terminal setup did not show %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "Apply the reviewed DNS configuration") {
+		t.Fatalf("blocked setup exposed apply:\n%s", out)
+	}
+	assertClean()
+	t.Log("Native DHCP and static link DNS blocked secure apply. The TUI displayed the reason and offered read-only diagnostics.")
 }

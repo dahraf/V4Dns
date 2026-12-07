@@ -74,11 +74,17 @@ func runSetupTUI(ctx context.Context, terminal *os.File, p profile.DNSProfile, i
 			return err
 		}
 		choices := []huh.Option[string]{huh.NewOption("Exit without applying", "exit")}
-		title := "Review complete"
+		title, description := "Review complete", ""
 		if planErr != nil {
 			title = "Setup blocked"
-			fmt.Fprintf(terminal, "\n%s\n\n", planErr)
-			choices = append(choices, huh.NewOption("Run the checks again", "review"))
+			description, _, _ = strings.Cut(planErr.Error(), "\n")
+			if errors.Is(planErr, provider.ErrPerLinkDNSActive) {
+				description = "An interface already supplies DNS.\nInspect active DNS to see the source."
+			}
+			choices = append(choices,
+				huh.NewOption("Inspect active DNS and exit", "diagnostics"),
+				huh.NewOption("Run the checks again", "review"),
+			)
 		} else if alreadyActive {
 			title = "DNS configuration is active and verified"
 		} else {
@@ -92,7 +98,7 @@ func runSetupTUI(ctx context.Context, terminal *os.File, p profile.DNSProfile, i
 		choices = append(choices, huh.NewOption("Edit resolvers and security", "edit"), huh.NewOption("Advanced resolved.conf settings", "advanced"))
 		action := "exit"
 		if err := runTUIForm(ctx, terminal, huh.NewGroup(huh.NewSelect[string]().
-			Title(title).Options(choices...).Value(&action))); err != nil {
+			Title(title).Description(description).Options(choices...).Value(&action))); err != nil {
 			return err
 		}
 		switch action {
@@ -112,6 +118,9 @@ func runSetupTUI(ctx context.Context, terminal *os.File, p profile.DNSProfile, i
 		case "exit":
 			fmt.Fprintln(terminal, "Setup closed. No DNS changes were made.")
 			return nil
+		case "diagnostics":
+			fmt.Fprintf(terminal, "\nSetup blocked: %s\n\n", planErr)
+			return runDoctor(nil)
 		case "edit":
 			if err := editTUISettings(ctx, terminal, &settings); err != nil {
 				return err
@@ -125,7 +134,9 @@ func runSetupTUI(ctx context.Context, terminal *os.File, p profile.DNSProfile, i
 }
 
 func runTUIForm(ctx context.Context, terminal *os.File, groups ...*huh.Group) error {
-	form := huh.NewForm(groups...).WithInput(terminal).WithOutput(terminal).WithTheme(huh.ThemeCharm())
+	theme := huh.ThemeCharm()
+	theme.Focused.Description = theme.Focused.UnselectedOption
+	form := huh.NewForm(groups...).WithInput(terminal).WithOutput(terminal).WithTheme(theme)
 	if width, height, err := term.GetSize(terminal.Fd()); err != nil || width <= 0 || height <= 0 {
 		// A PTY started without a window size still needs a visible review menu.
 		form.WithWidth(80).WithHeight(24)

@@ -27,6 +27,9 @@ const (
 	managedMarker  = "# Managed by V4Dns."
 )
 
+// ErrPerLinkDNSActive indicates that interface-owned DNS must be reviewed before global DNS can be applied.
+var ErrPerLinkDNSActive = errors.New("per-link DNS servers are active")
+
 type ApplyOptions struct {
 	Config   string
 	DryRun   bool
@@ -113,7 +116,7 @@ func checkSystemdResolvedHost(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("cannot inspect systemd-resolved per-link DNS; refusing to apply global DNS settings: %w", err)
 	}
 	if perLinkDNS := parseResolvedPerLinkDNS(output); len(perLinkDNS) > 0 {
-		return "", fmt.Errorf("per-link DNS servers are active (%s); global DNS would coexist with them. No changes were made. Configure the owning network manager or remove the per-link DNS source first", strings.Join(perLinkDNS, "; "))
+		return "", fmt.Errorf("%w (%s); global DNS would coexist with them. No changes were made. Configure the owning network manager or remove the per-link DNS source first", ErrPerLinkDNSActive, strings.Join(perLinkDNS, "; "))
 	}
 	return output, nil
 }

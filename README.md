@@ -24,6 +24,7 @@ V4Dns is a small Go-based host utility designed to detect the active DNS stack, 
 | `doctor` host inspection | Implemented |
 | JSON diagnostics | Implemented (`doctor --json`) |
 | DNS plan preview | Implemented for supported providers |
+| Guided secure setup | One command checks, previews, obtains confirmation and verifies the applied configuration |
 | Direct IPv4/IPv6 DNS reachability probe | Implemented |
 | Authenticated DNS-over-TLS and strict DNSSEC | Opt-in on systemd-resolved via `--secure` |
 | Custom provider/private resolver lists | IPv4 or dual-stack; IPv6-only with systemd-resolved |
@@ -59,9 +60,28 @@ go build -o ./bin/v4dns ./cmd/v4dns
 For server installation, secure apply, recovery, and pinned source upgrades,
 see the [Linux server runbook](docs/server-runbook.md).
 
+## Guided setup
+
+Run on a supported Linux server from an interactive terminal:
+
+```bash
+sudo v4dns setup
+```
+
+From a reviewed V4Dns source checkout, `bash scripts/setup.sh` builds the
+binary and opens the same setup flow. It can download a checksum-verified,
+temporary Go toolchain when a supported Go installation is absent.
+
+Setup checks resolver ownership and authenticates reachable DoT endpoints,
+shows the exact drop-in, and asks once before changing DNS. The default is
+Google and Cloudflare with strict DNSSEC. Use `--ipv6 on` to require IPv6
+reachability or `--ipv6 off` to configure IPv4 only. A refusal describes the
+blocking condition. See the [server runbook](docs/server-runbook.md).
+
 ## Commands
 
 ```text
+v4dns setup [--ipv6 auto|on|off]
 v4dns doctor [--json]
 v4dns plan [--ipv6 auto|on|off]
 v4dns plan --connection UUID

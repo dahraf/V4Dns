@@ -51,41 +51,81 @@ func ApplySystemdResolved(ctx context.Context, opts ApplyOptions) error {
 	if os.Geteuid() != 0 {
 		return errors.New("apply requires root; rerun with sudo")
 	}
-	if err := requireActiveService("systemd-resolved"); err != nil {
+	if _, err := checkSystemdResolvedHost(ctx); err != nil {
 		return err
 	}
+	return applyResolvedDropIn(ctx, resolvedFiles{ResolvedDropIn, StateFile, BackupDir}, opts.Config,
+		restartResolved, func(ctx context.Context) error {
+			return VerifySystemdResolved(ctx, opts.Config, opts.Secure)
+		})
+}
+
+// CheckSystemdResolvedSetup inspects resolver ownership and the active DNS
+// lists without restarting services or writing rollback state. It returns
+// the current managed drop-in for comparison after interactive review.
+func CheckSystemdResolvedSetup(ctx context.Context) (string, error) {
+	output, err := checkSystemdResolvedHost(ctx)
+	if err != nil {
+		return "", err
+	}
+	current, err := readManagedResolvedDropIn(ResolvedDropIn)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
+	if len(current) > 0 {
+		if err := checkResolvedDNS(string(current), output); err != nil {
+			return "", fmt.Errorf("active DNS differs from the existing managed drop-in: %w", err)
+		}
+		return string(current), nil
+	}
+	for _, record := range parseResolvedDNS(output) {
+		if record.scope != "Global" {
+			continue
+		}
+		if len(record.servers) > 0 {
+			return "", fmt.Errorf("unmanaged global DNS is active (%s); review existing resolved.conf settings before setup", strings.Join(record.servers, " "))
+		}
+		return "", nil
+	}
+	return "", errors.New("resolvectl did not report the global DNS record; refusing setup")
+}
+
+func checkSystemdResolvedHost(ctx context.Context) (string, error) {
+	if err := requireActiveService("systemd-resolved"); err != nil {
+		return "", err
+	}
 	if serviceActive("NetworkManager") {
-		return errors.New("NetworkManager is active; the systemd-resolved provider will not override per-connection DNS")
+		return "", errors.New("NetworkManager is active; the systemd-resolved provider will not override per-connection DNS")
 	}
 	link, err := os.Readlink("/etc/resolv.conf")
 	if err != nil {
-		return fmt.Errorf("cannot verify /etc/resolv.conf symlink: %w", err)
+		return "", fmt.Errorf("cannot verify /etc/resolv.conf symlink: %w", err)
 	}
 	if !system.IsSystemdResolvedTarget(link) {
-		return fmt.Errorf("/etc/resolv.conf points to %q, not systemd-resolved; refusing to change an inactive resolver", link)
+		return "", fmt.Errorf("/etc/resolv.conf points to %q, not systemd-resolved; refusing to change an inactive resolver", link)
 	}
-	perLinkDNS, err := ResolvedPerLinkDNS(ctx)
+	output, err := resolvedDNSOutput(ctx)
 	if err != nil {
-		return fmt.Errorf("cannot inspect systemd-resolved per-link DNS; refusing to apply global DNS settings: %w", err)
+		return "", fmt.Errorf("cannot inspect systemd-resolved per-link DNS; refusing to apply global DNS settings: %w", err)
 	}
-	if len(perLinkDNS) > 0 {
-		return fmt.Errorf("per-link DNS servers are active (%s); global DNS would coexist with them. No changes were made. Configure the owning network manager or remove the per-link DNS source first", strings.Join(perLinkDNS, "; "))
+	if perLinkDNS := parseResolvedPerLinkDNS(output); len(perLinkDNS) > 0 {
+		return "", fmt.Errorf("per-link DNS servers are active (%s); global DNS would coexist with them. No changes were made. Configure the owning network manager or remove the per-link DNS source first", strings.Join(perLinkDNS, "; "))
 	}
+	return output, nil
+}
 
-	return applyResolvedDropIn(ctx, resolvedFiles{ResolvedDropIn, StateFile, BackupDir}, opts.Config,
-		restartResolved, func(ctx context.Context) error {
-			output, err := resolvedDNSOutput(ctx)
-			if err != nil {
-				return err
-			}
-			if err := checkResolvedDNS(opts.Config, output); err != nil {
-				return err
-			}
-			if opts.Secure {
-				return verifyResolvedSecurity(ctx, runResolvectl)
-			}
-			return verifySystemDNS(ctx)
-		})
+func VerifySystemdResolved(ctx context.Context, config string, secure bool) error {
+	output, err := resolvedDNSOutput(ctx)
+	if err != nil {
+		return err
+	}
+	if err := checkResolvedDNS(config, output); err != nil {
+		return err
+	}
+	if secure {
+		return verifyResolvedSecurity(ctx, runResolvectl)
+	}
+	return verifySystemDNS(ctx)
 }
 
 type resolvedFiles struct {
@@ -99,11 +139,8 @@ func restartResolved(ctx context.Context) error {
 func applyResolvedDropIn(ctx context.Context, files resolvedFiles, config string, restart, verify func(context.Context) error) error {
 	var previous []byte
 	previousExists := false
-	if b, err := readResolvedDropIn(files.target); err == nil {
+	if b, err := readManagedResolvedDropIn(files.target); err == nil {
 		previous, previousExists = b, true
-		if !strings.HasPrefix(string(b), managedMarker) {
-			return fmt.Errorf("%s already exists and is not managed by V4Dns; refusing to overwrite it", files.target)
-		}
 		if string(b) == config {
 			verifyCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
 			defer cancel()
@@ -230,6 +267,17 @@ func rollbackResolvedDropIn(ctx context.Context, files resolvedFiles, restart fu
 		return fmt.Errorf("configuration restored but rollback state could not be removed: %w", err)
 	}
 	return nil
+}
+
+func readManagedResolvedDropIn(path string) ([]byte, error) {
+	config, err := readResolvedDropIn(path)
+	if err != nil {
+		return nil, err
+	}
+	if !strings.HasPrefix(string(config), managedMarker) {
+		return nil, fmt.Errorf("%s already exists and is not managed by V4Dns; refusing to overwrite it", path)
+	}
+	return config, nil
 }
 
 func readResolvedDropIn(path string) ([]byte, error) {

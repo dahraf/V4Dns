@@ -85,11 +85,37 @@ func TestResolvedSecureHostedVM(t *testing.T) {
 	if err := os.Remove(override); err != nil {
 		t.Fatal(err)
 	}
-	out, err = run(append(flags, "--yes")...)
-	if err != nil || !strings.Contains(out, "Verified: authenticated DNS-over-TLS and strict local DNSSEC validation.") {
-		t.Fatalf("secure apply: %s (%v)", out, err)
+	runSetup := func(answer, resolver string) (string, error) {
+		command := "'" + strings.ReplaceAll(binaryPath, "'", "'\\''") + "' setup --ipv6 off --dns-v4 '" + resolver + "'"
+		cmd := exec.CommandContext(ctx, "script", "-qefc", command, "/dev/null")
+		cmd.Stdin = strings.NewReader(answer)
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+	const prompt = "Apply these DNS settings? [y/N]"
+	const endpoint = "127.0.0.2#dns.fixture.test"
+	out, err = runSetup("y\n", "127.0.0.2#wrong.fixture.test")
+	if err == nil || strings.Contains(out, prompt) || !strings.Contains(out, "no changes made") {
+		t.Fatalf("incompatible setup should stop before confirmation: %s (%v)", out, err)
+	}
+	out, err = runSetup("n\n", endpoint)
+	if err != nil || strings.Count(out, prompt) != 1 || !strings.Contains(out, "Setup canceled") {
+		t.Fatalf("guided setup decline: %s (%v)", out, err)
+	}
+	for _, path := range []string{ResolvedDropIn, StateFile} {
+		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("declining setup wrote %s: %v", path, err)
+		}
+	}
+	out, err = runSetup("y\n", endpoint)
+	if err != nil || strings.Count(out, prompt) != 1 || !strings.Contains(out, "Secure DNS applied and verified") {
+		t.Fatalf("guided secure setup: %s (%v)", out, err)
 	}
 	t.Log(out)
+	out, err = runSetup("n\n", endpoint)
+	if err != nil || strings.Contains(out, prompt) || !strings.Contains(out, "already configured and verified") {
+		t.Fatalf("repeated guided setup: %s (%v)", out, err)
+	}
 	out, err = run("doctor", "--json")
 	if err != nil || !strings.Contains(out, `"dns_over_tls": "yes"`) || !strings.Contains(out, `"dnssec": "yes"`) {
 		t.Fatalf("doctor omitted the effective policy: %s (%v)", out, err)

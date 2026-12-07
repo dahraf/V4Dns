@@ -40,6 +40,8 @@ func run(args []string) error {
 		return runPlan(args[1:])
 	case "apply":
 		return runApply(args[1:])
+	case "setup":
+		return runSetup(args[1:])
 	case "rollback":
 		if len(args) != 1 {
 			return errors.New("usage: v4dns rollback")
@@ -523,6 +525,7 @@ func printUsage() {
 	fmt.Printf(`V4Dns — safe, repeatable server DNS configuration
 
 Usage:
+  v4dns setup [--ipv6 auto|on|off]             Check, review, and confirm strict DNS
   v4dns doctor [--json]                       Inspect host and active DNS manager
   v4dns plan [--ipv6 auto|on|off]              Preview the DNS configuration
   v4dns plan --connection UUID                 Inspect a NetworkManager profile

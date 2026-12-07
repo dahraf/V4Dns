@@ -32,7 +32,29 @@ sudo mv -fT /usr/local/bin/v4dns.new /usr/local/bin/v4dns
 /usr/local/bin/v4dns version
 ```
 
-## Preview and apply the secure profile
+## Run guided secure setup
+
+With an installed binary, run this from a terminal on the server:
+
+```sh
+sudo v4dns setup
+```
+
+From a reviewed source checkout, run `bash scripts/setup.sh`. On amd64,
+arm64, ARMv6/v7 and 386 Linux it can fetch a pinned Go toolchain and verify
+its SHA-256 checksum when Go is absent or older than 1.22. The build remains
+in the checkout at `bin/v4dns` for later rollback. The temporary compiler
+does not install system packages. Remote sessions need a TTY, such as
+`ssh -t`.
+
+Guided setup requires active systemd-resolved ownership. It checks for
+competing link or global DNS, probes authenticated DoT, and prints the
+exact configuration before asking for one confirmation. Enter `y` or
+`yes` to apply. A blank input cancels. An existing matching and healthy
+configuration needs no change. Runtime DNS verification and rollback
+still run through the same provider as the manual apply command.
+
+## Preview and apply the secure profile manually
 
 ```sh
 v4dns doctor --json

@@ -7,20 +7,19 @@ on a disposable server with provider console access.
 
 ## Install a packaged release
 
-Once a release has published its binary assets, run the launcher from a
-writable directory on an interactive server terminal:
+Run the versioned preview installer from a writable directory on an
+interactive Linux server terminal. This one command downloads the
+launcher and opens the menu. It does not apply DNS:
 
 ```sh
-curl -fsSLo v4dns-install.sh https://github.com/dahraf/V4Dns/releases/latest/download/install.sh
-bash v4dns-install.sh
+curl -fsSLo v4dns-install.sh https://github.com/dahraf/V4Dns/releases/download/v0.1.0/install.sh && V4DNS_VERSION=v0.1.0 bash v4dns-install.sh
 ```
 
 The launcher selects the Linux executable for this CPU and checks its
 SHA-256 against the release manifest over HTTPS before installation. It
 stages the replacement binary beside `/usr/local/bin/v4dns` and renames it
-atomically. Run it again to upgrade to the latest published release, or
-set `V4DNS_VERSION=vX.Y.Z` when invoking a downloaded launcher to select
-a specific version. Upgrading the binary preserves the DNS backup store.
+atomically. For upgrades, use the matching versioned download URL and
+`V4DNS_VERSION=vX.Y.Z` from the target release. Upgrading the binary preserves the DNS backup store.
 The DNS review still requires an explicit confirmation.
 
 Maintainers can prepare the assets without publishing a release by running

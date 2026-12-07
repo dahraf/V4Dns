@@ -47,7 +47,7 @@ details summary { cursor: pointer; font-weight: 650; }
 .actions { display: flex; justify-content: flex-start; margin: 2px 0 18px; }
 button { min-height: 44px; border-radius: 8px; border: 1px solid transparent; padding: 8px 17px; font-weight: 700; cursor: pointer; }
 button.primary { color: var(--accent-ink); background: var(--accent); }
-button.quiet { color: var(--text); border-color: var(--line); background: transparent; }
+button.quiet { white-space: nowrap; color: var(--text); border-color: var(--line); background: transparent; }
 button:disabled, input:disabled, textarea:disabled, select:disabled { opacity: .58; cursor: default; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .status { margin: 19px 0 14px; color: var(--muted); }

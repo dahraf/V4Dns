@@ -120,7 +120,11 @@ async function initialize() {
   }
 }
 
-form.addEventListener("input", invalidateReview);
+form.addEventListener("input", () => {
+  const hadReview = Boolean(reviewedID);
+  invalidateReview();
+  if (hadReview) message("تنظیمات تغییر کرد. برای اعمال، پیش‌نمایش تازه بگیرید.");
+});
 form.addEventListener("change", event => {
   if (event.target.name === "dns_over_tls") adaptEndpointNames();
   updateVisibility();

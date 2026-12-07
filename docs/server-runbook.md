@@ -46,8 +46,8 @@ From a reviewed V4Dns source checkout, run this instead:
 bash scripts/setup.sh
 ```
 
-The launcher builds the binary and opens the terminal menu in the same
-shell. On amd64, arm64, ARMv6/v7 and 386 Linux it can fetch a pinned Go
+The launcher identifies V4Dns and shows the destination before building
+the binary and opening the terminal menu in the same shell. On amd64, arm64, ARMv6/v7 and 386 Linux it can fetch a pinned Go
 toolchain and verify its SHA-256 checksum when Go is absent or older than
 1.22. The build downloads checksum-pinned Go modules from the Go module
 proxy. The compiler stays in temporary storage and the binary remains in

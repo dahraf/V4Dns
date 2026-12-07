@@ -4,6 +4,7 @@ set -euo pipefail
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 source_dir=$(pwd -P)
+printf 'V4Dns — guided server DNS setup\nBinary: %s/bin/v4dns\nDNS configuration requires approval of the preview.\n' "$source_dir"
 if [[ $(uname -s) != Linux ]]; then
   echo 'V4Dns setup requires Linux.' >&2
   exit 1
@@ -59,8 +60,17 @@ if ! [[ $go_version =~ ^go[[:space:]]version[[:space:]]go([0-9]+)\.([0-9]+) ]] |
   go_binary="$workspace/go/bin/go"
 fi
 
+revision=${V4DNS_SOURCE_REVISION:-}
+if [[ -z $revision && -e .git ]] && command -v git >/dev/null; then
+  revision=$(git rev-parse --verify HEAD 2>/dev/null || true)
+fi
+metadata=()
+if [[ $revision =~ ^[0-9a-f]{40}$ ]]; then
+  metadata=(-ldflags "-X main.commit=$revision")
+fi
+
 mkdir -p "$source_dir/bin"
-GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org "$go_binary" build -mod=readonly -trimpath -buildvcs=false -o "$workspace/v4dns" ./cmd/v4dns
+GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org "$go_binary" build -mod=readonly -trimpath -buildvcs=false "${metadata[@]}" -o "$workspace/v4dns" ./cmd/v4dns
 binary="$source_dir/bin/v4dns"
 staged=$(mktemp "$source_dir/bin/.v4dns-XXXXXXXX")
 install -m 0755 "$workspace/v4dns" "$staged"

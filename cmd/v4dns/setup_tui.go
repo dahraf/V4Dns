@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/charmbracelet/huh"
+	"github.com/charmbracelet/x/term"
 
 	"github.com/dahraf/V4Dns/internal/profile"
 	"github.com/dahraf/V4Dns/internal/provider"
@@ -39,8 +40,12 @@ func runSetupTUI(ctx context.Context, terminal *os.File, p profile.DNSProfile, i
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(terminal, "\nV4Dns / Server DNS setup\n%s · %s · %s\n\n",
+	fmt.Fprintf(terminal, "\nV4Dns / Server DNS setup\n%s · %s · %s\n",
 		valueOr(snapshot.OSName, "Linux"), snapshot.Architecture, snapshot.ResolverManager)
+	if commit != "unknown" {
+		fmt.Fprintf(terminal, "V4Dns build %s (%s)\n", version, commit)
+	}
+	fmt.Fprintln(terminal)
 	if snapshot.ResolverManager != system.ResolverSystemdResolved {
 		fmt.Fprintln(terminal, "Guided setup requires systemd-resolved ownership. Run 'v4dns doctor' to inspect this host.")
 		return fmt.Errorf("DNS setup unavailable with %s", snapshot.ResolverManager)
@@ -120,8 +125,12 @@ func runSetupTUI(ctx context.Context, terminal *os.File, p profile.DNSProfile, i
 }
 
 func runTUIForm(ctx context.Context, terminal *os.File, groups ...*huh.Group) error {
-	return huh.NewForm(groups...).WithInput(terminal).WithOutput(terminal).
-		WithTheme(huh.ThemeCharm()).RunWithContext(ctx)
+	form := huh.NewForm(groups...).WithInput(terminal).WithOutput(terminal).WithTheme(huh.ThemeCharm())
+	if width, height, err := term.GetSize(terminal.Fd()); err != nil || width <= 0 || height <= 0 {
+		// A PTY started without a window size still needs a visible review menu.
+		form.WithWidth(80).WithHeight(24)
+	}
+	return form.RunWithContext(ctx)
 }
 
 func tuiInput(title, description string, value *string) *huh.Input {

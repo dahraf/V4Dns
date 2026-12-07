@@ -39,7 +39,7 @@ different resolver, including their own DoH or DNS proxy. If [Cloudflare WARP is
 
 - One small executable with builds for common CPU architectures (`amd64`, `arm64`, and more where supported by Go).
 - Detect the Linux distribution, architecture, init system, resolver manager, current resolver configuration, and IPv6 default-route state.
-- Keep DNS configuration separate from VPN-panel configuration. V4Dns manages host-level DNS only; it does not configure Hiddify or any other application panel.
+- Keep DNS configuration separate from VPN-panel configuration. V4Dns manages the operating system's DNS, not application-level DNS settings.
 - Prefer native resolver managers over editing generated files.
 - Never overwrite an unmanaged configuration file.
 - Make changes idempotent and transactional, with backups, post-change verification, and guarded rollback.
@@ -141,7 +141,7 @@ If you manage the host by hand and own its Netplan configuration, keeping the li
 | `/etc/systemd/resolved.conf.d/60-v4dns.conf` | On a successful systemd-resolved apply | Sets the approved host DNS servers and, in strict mode, DoT and DNSSEC. |
 | Separate `systemd-networkd` drop-in for the detected link | Only if the guided terminal finds active per-link DNS it can safely override | Stops that link from supplying DNS without changing IP addressing or disabling DHCP. |
 
-If no link is supplying DNS, V4Dns does not need the second file. That can already be true on a manually configured host, even if it still uses DHCP for addresses. Removing static DNS from Netplan alone does not establish this: the decision is based on the active DNS state. These files configure host DNS, not the DNS settings of Hiddify or another application.
+If no link is supplying DNS, V4Dns does not need the second file. That can already be true on a manually configured host, even if it still uses DHCP for addresses. Removing static DNS from Netplan alone does not establish this: the decision is based on the active DNS state. These files configure the operating system's DNS, not application-level DNS settings.
 
 ### Browser setup over SSH
 
@@ -199,7 +199,7 @@ If verification fails, the previous managed settings are restored.
 
 Without `--secure`, the generated drop-in has no DNS-over-TLS or DNSSEC
 settings. Reapplying without the flag removes settings from an earlier
-V4Dns secure apply, leaving other system policy sources in effect. The manual secure command does not edit Netplan, Cloud-init or Hiddify, and refuses global apply while per-link DNS is active. The guided terminal flow can review a separate DNS-only networkd drop-in for a supported single default-route link, without editing Netplan. The browser and plain/manual flows do not make that link change.
+V4Dns secure apply, leaving other system policy sources in effect. The manual secure command does not edit Netplan or Cloud-init, and refuses global apply while per-link DNS is active. The guided terminal flow can review a separate DNS-only networkd drop-in for a supported single default-route link, without editing Netplan. The browser and plain/manual flows do not make that link change.
 
 ### Datacenter-provided or private resolvers
 
@@ -262,7 +262,7 @@ For `systemd-resolved`, `DNS=` configures global DNS servers that are used along
 
 ## Safety boundaries
 
-V4Dns does **not** edit Netplan, Cloud-init, NetworkManager global configuration, `/etc/resolv.conf`, firewall rules, VPN configuration, or Hiddify panel settings. Unsupported or ambiguous resolver ownership results in a refusal to apply changes. On systemd-resolved, the guided terminal is the only setup path that can review a supported networkd per-link override. It refuses ambiguous or conflicting link configurations rather than silently combining them with global DNS.
+V4Dns does **not** edit Netplan, Cloud-init, NetworkManager global configuration, `/etc/resolv.conf`, firewall rules, VPN configuration, or application-level DNS settings. Unsupported or ambiguous resolver ownership results in a refusal to apply changes. On systemd-resolved, the guided terminal is the only setup path that can review a supported networkd per-link override. It refuses ambiguous or conflicting link configurations rather than silently combining them with global DNS.
 
 ## Architecture
 
@@ -351,13 +351,13 @@ bash V4Dns/scripts/setup.sh
 | `/etc/systemd/resolved.conf.d/60-v4dns.conf` | هنگام اعمال تنظیمات `systemd-resolved` | DNSهای تأییدشدهٔ سرور و در حالت امن، DoT و DNSSEC را تنظیم می‌کند. |
 | فایل تکمیلی جداگانهٔ `systemd-networkd` برای رابط شناسایی‌شده | فقط اگر رابط هنوز DNS بدهد و ابزار بتواند آن را با اطمینان مدیریت کند | جلوی اعمال DNS آن رابط را می‌گیرد، بدون تغییر تنظیم IP یا خاموش‌کردن DHCP. |
 
-اگر هیچ رابطی DNS ندهد، فایل دوم لازم نیست؛ حتی اگر سرور هنوز برای گرفتن IP از DHCP استفاده کند. صرف حذف DNS ثابت از Netplan این وضعیت را تضمین نمی‌کند. ابزار بر اساس DNS فعال تصمیم می‌گیرد، نه فقط متن فایل Netplan. این تنظیمات برای DNS خودِ سرور است، نه تنظیم DNS پنل Hiddify یا برنامه‌های دیگر.
+اگر هیچ رابطی DNS ندهد، فایل دوم لازم نیست؛ حتی اگر سرور هنوز برای گرفتن IP از DHCP استفاده کند. صرف حذف DNS ثابت از Netplan این وضعیت را تضمین نمی‌کند. ابزار بر اساس DNS فعال تصمیم می‌گیرد، نه فقط متن فایل Netplan. این تنظیمات برای DNS سیستم‌عامل سرور است، نه تنظیمات DNS برنامه‌ها.
 
 ### سازگاری و محدودهٔ تغییرات
 
 - **systemd-resolved:** ابزار از فایل جداگانهٔ تنظیمات استفاده می‌کند و فایل اصلی را دست نمی‌زند. حالت ترمینال برای بعضی سرورهای `systemd-networkd` با یک رابط پیش‌فرضِ مشخص می‌تواند یک تنظیم DNS جداگانه برای همان رابط هم پیشنهاد کند؛ این مسیر Netplan را ویرایش نمی‌کند. حالت مرورگر یا دستور دستی وقتی DNS روی رابط فعال باشد، تغییر را متوقف می‌کند. در سرور راه‌دور، کنسول دیتاسنتر را در دسترس نگه دار.
 - **NetworkManager:** پشتیبانی محدود به یک اتصال فعال اترنت یا وای‌فای است. تنظیم DNS دریافتی از DHCP سر جایش می‌ماند و ممکن است همچنان مؤثر باشد. برای پیش‌نمایش از `v4dns plan --connection UUID` استفاده کن.
-- **resolvconf/openresolv یا فایل ثابت `resolv.conf`:** ابزار تشخیص می‌دهد، ولی تغییر نمی‌دهد. Netplan، Cloud-init، فایروال، تنظیمات VPN و پنل Hiddify هم خارج از محدوده‌اند.
+- **resolvconf/openresolv یا فایل ثابت `resolv.conf`:** ابزار تشخیص می‌دهد، ولی تغییر نمی‌دهد. Netplan، Cloud-init، فایروال، تنظیمات VPN و DNS برنامه‌ها هم خارج از محدوده‌اند.
 - برنامه‌هایی که از DNS سیستم استفاده می‌کنند، این تنظیمات را می‌بینند. اگر [WARP در حالتی باشد که خودش DNS را مدیریت می‌کند](https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/configure/modes/)، درخواست‌هایی که WARP مدیریت می‌کند از DNS تنظیم‌شده توسط V4Dns پیروی نمی‌کنند.
 
 ### ابزارهای بررسی و بازیابی

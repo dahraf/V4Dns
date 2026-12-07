@@ -10,6 +10,7 @@ fi
 client=v4dnsnm
 server=v4dnsnmsrv
 profile=v4dns-ci-ethernet
+namespace=v4dns-ci-dhcp
 config=/etc/NetworkManager/conf.d/99-v4dns-ci.conf
 for link in "$client" "$server"; do
   if ip link show dev "$link" >/dev/null 2>&1; then
@@ -32,7 +33,8 @@ cleanup() {
   if (( result != 0 )); then
     nmcli device status || true
     nmcli connection show --active || true
-    resolvectl dns || true
+    resolvectl status "$client" || true
+    resolvectl query --interface="$client" example.com || true
     sudo journalctl -u NetworkManager -n 40 --no-pager || true
   fi
   if [[ -s "$work/dnsmasq.pid" ]]; then
@@ -40,6 +42,9 @@ cleanup() {
   fi
   sudo systemctl stop NetworkManager.service || true
   sudo ip link delete "$client" 2>/dev/null || true
+  if [[ ${namespace_created:-false} == true ]]; then
+    sudo ip netns delete "$namespace" || true
+  fi
   sudo rm -f -- "$config" /var/lib/v4dns/networkmanager-state.json
   rm -rf -- "$work"
   if [[ "$(ip -4 route show default)" != "$main_default" ]]; then
@@ -76,13 +81,20 @@ no-auto-default=*
 unmanaged-devices=*,except:interface-name:$client
 CONFIG
 
+sudo ip netns add "$namespace"
+namespace_created=true
 sudo ip link add "$client" type veth peer name "$server"
+sudo ip link set "$server" netns "$namespace"
+# Keep upstream IPs off the client namespace so resolved must actually
+# send DNS traffic through the selected link.
+sudo ip -n "$namespace" link set lo up
 for address in 192.0.2.1 192.0.2.2 192.0.2.3; do
-  sudo ip addr add "$address/24" dev "$server"
+  sudo ip -n "$namespace" addr add "$address/24" dev "$server"
 done
-sudo ip link set "$server" up
+sudo ip -n "$namespace" link set "$server" up
 sudo ip link set "$client" up
-sudo dnsmasq --conf-file=/dev/null --port=0 --interface="$server" --bind-interfaces \
+sudo ip netns exec "$namespace" dnsmasq --conf-file=/dev/null --no-resolv \
+  --interface="$server" --bind-interfaces --local=/example.com/ --address=/example.com/192.0.2.53 \
   --pid-file="$work/dnsmasq.pid" --dhcp-leasefile="$work/dnsmasq.leases" \
   --dhcp-range=192.0.2.20,192.0.2.25,255.255.255.0,1h \
   --dhcp-option=option:router --dhcp-option=option:dns-server,192.0.2.1

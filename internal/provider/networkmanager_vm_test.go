@@ -32,9 +32,6 @@ func TestNetworkManagerHostedVM(t *testing.T) {
 			t.Fatalf("test needs a clean host, existing or inaccessible path %s: %v", path, err)
 		}
 	}
-	for _, address := range []string{oldDNS, newDNS, dhcpDNS} {
-		runNXDomainFixture(t, address+":53")
-	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()

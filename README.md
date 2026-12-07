@@ -6,6 +6,39 @@ V4Dns is a small Go-based host utility designed to detect the active DNS stack, 
 
 > **Development status:** early development. Writable providers are available for `systemd-resolved` and a deliberately constrained NetworkManager mode. `resolvconf/openresolv` and direct `resolv.conf` management are detected but not modified.
 
+## First preview
+
+The first preview targets **Linux on `amd64` and `arm64`** with an active
+`systemd-resolved` host resolver. The packaged installer selects the
+matching executable, verifies its SHA-256 against the release manifest,
+and opens the terminal menu. The menu shows the current DNS and proposed
+changes, asks for confirmation, saves a backup, verifies the active DNS
+after applying, and supports restoring the previous configuration.
+A new guided setup uses authenticated DNS-over-TLS and strict DNSSEC by
+default. IPv6 resolvers are included when reachability checks pass.
+
+| Environment | Verified behavior |
+| --- | --- |
+| Ubuntu 24.04 GitHub-hosted VMs, `amd64` and `arm64` | Packaged installer with test assets, terminal menu, authenticated DoT, strict DNSSEC, resolver checks, and rollback |
+| Hetzner Helsinki, Ubuntu 26.04.1 LTS, `amd64` | Earlier guided build with Google and Cloudflare over IPv4 and IPv6, effective DoT and DNSSEC, and terminal restore of provider DNS |
+| Other CPU architectures | Some binaries can be built, but this preview targets the two architectures tested end to end |
+| Cloudflare WARP and other applications that manage DNS | See the resolver ownership notes below. WARP coexistence has no end-to-end verification for this preview |
+
+The first public release is pending. See the [server runbook](docs/server-runbook.md)
+for the current source path and [Linux compatibility](docs/compatibility.md)
+for provider-specific constraints and test details.
+
+### Which applications use these settings?
+
+Host applications that use the system resolver follow its effective DNS
+configuration. Applications, containers, and VPN clients can choose a
+different resolver, including their own DoH or DNS proxy. When Cloudflare
+WARP or the Cloudflare One Client manages DNS, its client mode determines
+where queries go. For example, Cloudflare One Client's default Traffic and
+DNS mode sends DNS through its own client resolver. Using Cloudflare's
+public resolver in V4Dns does not enable WARP. See
+[Cloudflare One Client modes](https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/configure/modes/).
+
 ## Goals
 
 - One small executable with builds for common CPU architectures (`amd64`, `arm64`, and more where supported by Go).

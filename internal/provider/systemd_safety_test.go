@@ -32,6 +32,21 @@ func TestCheckResolvedDNS(t *testing.T) {
 	}
 }
 
+func TestCheckResolvedDNSWrappedLists(t *testing.T) {
+	config := "[Resolve]\nDNS=8.8.8.8#dns.google 1.1.1.1#one.one.one 2001:4860:4860::8888#dns.google 2606:4700:4700::1111#one.one.one\n"
+	output := "Global: 8.8.8.8#dns.google 1.1.1.1#one.one.one\n" +
+		"        2001:4860:4860::8888#dns.google 2606:4700:4700::1111#one.one.one\n"
+	if err := checkResolvedDNS(config, output+"Link 2 (eth0):\n"); err != nil {
+		t.Fatal(err)
+	}
+	for _, scope := range []string{"Link 2 (eth0)", "Delegate vpn"} {
+		withLink := output + scope + ":\n        2001:db8::53\n"
+		if err := checkResolvedDNS(config, withLink); err == nil || !strings.Contains(err.Error(), scope+": 2001:db8::53") {
+			t.Fatalf("expected wrapped DNS for %s to be reported, got %v", scope, err)
+		}
+	}
+}
+
 func TestResolvedFailurePreservesPreviousRollback(t *testing.T) {
 	for _, failure := range []string{"restart", "verification"} {
 		t.Run(failure, func(t *testing.T) {

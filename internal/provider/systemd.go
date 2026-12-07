@@ -309,9 +309,9 @@ func checkResolvedDNS(config, output string) error {
 			break
 		}
 	}
-	for _, line := range strings.Split(output, "\n") {
-		if value, ok := strings.CutPrefix(strings.TrimSpace(line), "Global:"); ok {
-			effective = strings.Fields(value)
+	for _, record := range parseResolvedDNS(output) {
+		if record.scope == "Global" {
+			effective = record.servers
 			break
 		}
 	}
@@ -335,16 +335,38 @@ func checkResolvedDNS(config, output string) error {
 	return nil
 }
 
-func parseResolvedPerLinkDNS(output string) []string {
-	var links []string
+type resolvedDNSRecord struct {
+	scope   string
+	servers []string
+}
+
+func parseResolvedDNS(output string) []resolvedDNSRecord {
+	var records []resolvedDNSRecord
+	var current *resolvedDNSRecord
 	for _, line := range strings.Split(output, "\n") {
-		line = strings.TrimSpace(line)
-		if !strings.HasPrefix(line, "Link ") {
+		line = strings.TrimRight(line, "\r")
+		// resolvectl wraps long lists at the terminal width and indents
+		// continued server addresses to match the first global entry.
+		if strings.HasPrefix(line, "        ") && current != nil {
+			current.servers = append(current.servers, strings.Fields(line)...)
 			continue
 		}
-		_, servers, ok := strings.Cut(line, ":")
-		if ok && strings.TrimSpace(servers) != "" {
-			links = append(links, line)
+		current = nil
+		scope, value, ok := strings.Cut(strings.TrimSpace(line), ":")
+		if !ok || (scope != "Global" && !strings.HasPrefix(scope, "Link ") && !strings.HasPrefix(scope, "Delegate ")) {
+			continue
+		}
+		records = append(records, resolvedDNSRecord{scope, strings.Fields(value)})
+		current = &records[len(records)-1]
+	}
+	return records
+}
+
+func parseResolvedPerLinkDNS(output string) []string {
+	var links []string
+	for _, record := range parseResolvedDNS(output) {
+		if record.scope != "Global" && len(record.servers) > 0 {
+			links = append(links, record.scope+": "+strings.Join(record.servers, " "))
 		}
 	}
 	return links

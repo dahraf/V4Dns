@@ -124,6 +124,14 @@ A fresh guided setup on systemd-resolved proposes both providers, with Google li
 
 To choose, go to **Advanced settings → Edit resolvers, DoT, DNSSEC and IPv6**. Edit the comma-separated **IPv4 resolvers** and **IPv6 resolvers** lists to keep one provider, reorder both, or set your own resolvers. Keep the matching `#certificate-hostname` on each address when using strict DoT. Return to the main menu and review again. The preview, not the table above, is what you approve.
 
+### What changes on the server? Why not edit Netplan?
+
+In a manual setup, you might edit Netplan to remove static DNS or stop accepting DNS from DHCP, then configure the system resolver. Guided V4Dns setup achieves that DNS result on supported hosts at a different layer: it leaves the Netplan YAML and the main `resolved.conf` untouched.
+
+1. **Inspect first.** V4Dns identifies the active DNS manager and reads the effective global and per-link DNS settings, policy, addresses and routes. It probes the proposed resolvers directly, including certificate-validated TLS on TCP 853 in strict mode.
+2. **Preview, confirm, then back up.** If the guided terminal finds a supported, unambiguous single default-route link managed by `systemd-networkd`, the preview can include a separate DNS-only networkd drop-in. That drop-in clears link-level DNS and stops taking DNS from DHCP or router advertisements without turning off DHCP or editing the link's addressing or routes. If the link configuration is ambiguous or conflicts, V4Dns refuses to apply. The browser and plain/manual resolved flows do not make that link change.
+3. **Apply and verify.** After approval and backup, V4Dns writes `/etc/systemd/resolved.conf.d/60-v4dns.conf` with the reviewed resolvers and policy. In strict mode it checks the effective DoT and DNSSEC policy, verifies a signed DNS answer and rejection of an invalid signature, and checks that link addresses and default routes have not changed when the networkd override is used. If verification fails, it attempts to restore the previous settings.
+
 ### Browser setup over SSH
 
 If the binary is installed, start a temporary browser session with one
@@ -314,6 +322,14 @@ bash V4Dns/scripts/setup.sh
 پیش‌فرض امن، `DNSOverTLS=yes` و `DNSSEC=yes` است. در حالت خودکار IPv6، داشتن مسیر پیش‌فرض و موفق شدن پرس‌وجوی DNS **از طریق IPv6** لازم است. گرفتن پاسخ AAAA به‌تنهایی دسترسی IPv6 را ثابت نمی‌کند. می‌توانی IPv6 را اجباری یا خاموش کنی.
 
 برای انتخاب، برو به **Advanced settings → Edit resolvers, DoT, DNSSEC and IPv6**. در **IPv4 resolvers** و **IPv6 resolvers** می‌توانی فقط گوگل، فقط کلادفلر، هر دو با ترتیب دلخواه یا DNS دیتاسنتر/دلخواه خودت را وارد کنی. نشانی‌ها را با کاما جدا کن. برای DoT سخت‌گیرانه، نام گواهی را با قالب `IP#certificate-hostname` کنار هر نشانی نگه دار. برگرد و دوباره پیش‌نمایش بگیر؛ فهرست نهایی همان چیزی است که قبل از تأیید در پیش‌نمایش می‌بینی.
+
+### دقیقاً چه چیزی تغییر می‌کند و چرا Netplan دست‌نخورده می‌ماند؟
+
+در روش دستی ممکن بود DNS ثابت را از Netplan حذف کنیم یا جلوی گرفتن DNS از DHCP را همان‌جا بگیریم، بعد DNS امن را در تنظیمات سیستم بگذاریم. V4Dns در حالت ترمینال روی سرورهای پشتیبانی‌شده به همان نتیجهٔ DNS می‌رسد، اما فایل‌های Netplan و فایل اصلی `resolved.conf` را تغییر نمی‌دهد.
+
+1. **اول بررسی:** تشخیص می‌دهد چه سرویسی DNS را مدیریت می‌کند و DNS سراسری، DNS هر رابط، سیاست امنیتی، آدرس‌ها و مسیرهای فعال را می‌خواند. DNSهای پیشنهادی را مستقیم امتحان می‌کند؛ در حالت سخت‌گیرانه، اتصال TLS روی پورت ۸۵۳ و اعتبار گواهی را هم می‌سنجد.
+2. **پیش‌نمایش، تأیید و بکاپ:** اگر فقط یک رابطِ مسیر پیش‌فرضِ مشخص و پشتیبانی‌شده زیر نظر `systemd-networkd` باشد، پیش‌نمایش می‌تواند یک فایل تکمیلیِ مخصوص DNS برای همان رابط داشته باشد. آن فایل DNS ثابتِ رابط را کنار می‌گذارد و جلوی دریافت DNS از DHCP یا اعلان روتر را می‌گیرد، اما خود DHCP را خاموش نمی‌کند و تنظیم IP یا مسیرها را تغییر نمی‌دهد. اگر وضعیت رابط مبهم یا متداخل باشد، ابزار اعمال نمی‌کند. حالت مرورگر و مسیر ساده یا دستی این تغییرِ رابط را انجام نمی‌دهند.
+3. **اعمال و بررسی نتیجه:** بعد از تأیید و بکاپ، DNS و سیاست امنیتی تأییدشده را در `/etc/systemd/resolved.conf.d/60-v4dns.conf` می‌نویسد. در حالت امن، روشن بودن واقعی DoT و DNSSEC، پذیرش پاسخ با امضای معتبر و رد امضای خراب را بررسی می‌کند. اگر فایل تکمیلیِ رابط اعمال شده باشد، آدرس‌ها و مسیرهای پیش‌فرض را هم با قبل مقایسه می‌کند. اگر بررسی شکست بخورد، برای بازیابی تنظیمات قبلی اقدام می‌کند.
 
 ### سازگاری و محدودهٔ تغییرات
 

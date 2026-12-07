@@ -51,8 +51,8 @@ if ! [[ $go_version =~ ^go[[:space:]]version[[:space:]]go([0-9]+)\.([0-9]+) ]] |
   esac
   archive="$workspace/$go_release.linux-$go_arch.tar.gz"
   echo "Downloading the verified temporary Go toolchain ($go_release, $go_arch)."
-  curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 180 \
-    "https://go.dev/dl/$go_release.linux-$go_arch.tar.gz" -o "$archive"
+  curl -fsSL --retry 2 --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 180 \
+    "https://dl.google.com/go/$go_release.linux-$go_arch.tar.gz" -o "$archive"
   printf '%s  %s\n' "$digest" "$archive" | sha256sum -c -
   tar -xzf "$archive" -C "$workspace"
   unset GOROOT
@@ -60,7 +60,7 @@ if ! [[ $go_version =~ ^go[[:space:]]version[[:space:]]go([0-9]+)\.([0-9]+) ]] |
 fi
 
 mkdir -p "$source_dir/bin"
-GOPROXY=off "$go_binary" build -trimpath -o "$workspace/v4dns" ./cmd/v4dns
+GOPROXY=off "$go_binary" build -trimpath -buildvcs=false -o "$workspace/v4dns" ./cmd/v4dns
 binary="$source_dir/bin/v4dns"
 staged=$(mktemp "$source_dir/bin/.v4dns-XXXXXXXX")
 install -m 0755 "$workspace/v4dns" "$staged"

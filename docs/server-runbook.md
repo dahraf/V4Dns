@@ -86,8 +86,14 @@ Failed verification triggers automatic restoration. A temporary systemd
 timer also retries a pending operation if the terminal process exits
 unexpectedly during the current boot. If the machine reboots with a
 pending operation, use **Backups and restore** or `v4dns rollback` to
-resume recovery. For a minimal terminal or explicit text-only workflow,
-`v4dns setup --plain` retains the basic resolved-only confirmation.
+resume recovery. From a source checkout, run `sudo ./bin/v4dns rollback`
+or reopen `sudo ./bin/v4dns setup` to use the Backups menu. Keep the
+launcher-built binary until you have finished validating DNS.
+
+The networkd workflow requires `networkctl cat` (systemd 254 or newer)
+to inspect the active link configuration. For a minimal terminal or
+explicit text-only workflow, `v4dns setup --plain` retains the basic
+resolved-only confirmation.
 
 ## Use the temporary browser panel
 

@@ -29,7 +29,68 @@ cleanup() {
 }
 trap cleanup EXIT
 
-go build -o "$work/v4dns" ./cmd/v4dns
+revision=$(git rev-parse --verify HEAD)
+CGO_ENABLED=0 go build -mod=readonly -trimpath -buildvcs=false \
+  -ldflags "-X main.version=v0.0.0 -X main.commit=$revision" -o "$work/v4dns" ./cmd/v4dns
+
+# Exercise the unmodified installer and native binary before changing DNS.
+# Only the unpublished GitHub Release downloads are supplied by the fixture.
+(
+  case $(uname -m) in
+    x86_64) asset=v4dns-linux-amd64 ;;
+    aarch64) asset=v4dns-linux-arm64 ;;
+    *) exit 1 ;;
+  esac
+  cp "$work/v4dns" "$work/$asset"
+  (cd "$work" && sha256sum "$asset" > SHA256SUMS)
+  export V4DNS_TEST_ASSETS="$work" V4DNS_TEST_ASSET="$asset"
+  export V4DNS_VERSION=v0.0.0 TERM=xterm-256color
+  curl() {
+    local prefix=https://github.com/dahraf/V4Dns/releases/download/v0.0.0/
+    local url=${@: -3:1} output_flag=${@: -2:1} destination=${@: -1}
+    [[ $output_flag == -o && $url == "$prefix"* ]] || return 1
+    local file=${url#"$prefix"}
+    [[ $file == SHA256SUMS || $file == "$V4DNS_TEST_ASSET" ]] || return 1
+    cp -- "$V4DNS_TEST_ASSETS/$file" "$destination"
+  }
+  export -f curl
+  [[ ! -e /usr/local/bin/v4dns && ! -L /usr/local/bin/v4dns ]]
+  trap 'sudo rm -f /usr/local/bin/v4dns' EXIT
+  python3 - <<'PY'
+import os
+import select
+import subprocess
+import sys
+import time
+
+with subprocess.Popen(
+    ["script", "-qec", "stty rows 30 cols 100; bash install.sh", "/dev/null"],
+    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+) as process:
+    deadline = time.monotonic() + 30
+    output = bytearray()
+    menu_seen = False
+    try:
+        while select.select([process.stdout], [], [], max(0, deadline - time.monotonic()))[0]:
+            chunk = os.read(process.stdout.fileno(), 4096)
+            if not chunk:
+                break
+            output.extend(chunk)
+            if not menu_seen and b"Install / review DNS configuration" in output and b"Exit" in output:
+                menu_seen = True
+                process.stdin.write(b"\x1b[B" * 4 + b"\r")
+                process.stdin.flush()
+        if process.wait(timeout=max(0, deadline - time.monotonic())) or not menu_seen:
+            raise RuntimeError("The installed V4Dns menu did not open and exit successfully")
+    except Exception:
+        process.kill()
+        sys.stderr.buffer.write(output)
+        raise
+    print("Packaged V4Dns installed and opened its terminal menu")
+PY
+  cmp "$work/v4dns" /usr/local/bin/v4dns
+)
+
 go test -c -o "$work/resolved.test" ./internal/provider
 systemctl --version | head -n 1
 "$work/v4dns" doctor

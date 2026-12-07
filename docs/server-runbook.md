@@ -67,8 +67,9 @@ If a provider owns per-link DNS, the guided flow displays the conflicting
 entries and withholds apply. The guided tool cannot assume a global
 profile is safe on an unsupported or ambiguous resolver stack. Use
 `v4dns doctor` for read-only inspection. For a minimal terminal or a
-terminal that exposes only basic input, `sudo v4dns setup --plain` provides
-the text-only preview and safe confirmation prompt.
+terminal that exposes only basic input, V4Dns uses the text-only prompt
+automatically when the terminal type is absent or `dumb`. You can also
+request it with `sudo v4dns setup --plain`.
 
 ## Use the temporary browser panel
 

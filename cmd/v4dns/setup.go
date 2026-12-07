@@ -43,7 +43,8 @@ func runSetup(args []string) error {
 	if *web && *plain {
 		return errors.New("--web and --plain cannot be combined")
 	}
-	if !*web && !*plain {
+	term := os.Getenv("TERM")
+	if !*web && !*plain && term != "" && term != "dumb" {
 		restoreExisting := true
 		fs.Visit(func(f *flag.Flag) {
 			if f.Name == "dns-v4" || f.Name == "dns-v6" || f.Name == "ipv6" {
@@ -51,6 +52,9 @@ func runSetup(args []string) error {
 			}
 		})
 		return launchSetupTUI(p, *ipv6, restoreExisting)
+	}
+	if !*web && !*plain {
+		fmt.Println("Basic terminal detected. Using the text-only setup prompt.")
 	}
 	snapshot, err := setupHost()
 	if err != nil {

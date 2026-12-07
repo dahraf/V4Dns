@@ -242,7 +242,14 @@ func (s *setupWebSession) handleReview(w http.ResponseWriter, r *http.Request, f
 		return
 	}
 	s.plan, s.planID = plan, id
-	writeSetupJSON(w, http.StatusOK, setupReview{ID: id, Config: plan.config, Current: plan.current, Notice: plan.notice})
+	notice := plan.notice
+	switch notice {
+	case noticeIPv6Omitted:
+		notice = "IPv6 در طرح نهایی لحاظ نشد. مسیر یا پاسخ DNS قابل تأیید نبود."
+	case noticeFiltered:
+		notice = "فقط resolverهایی که بررسی دسترسی را گذراندند در طرح نشان داده می‌شوند."
+	}
+	writeSetupJSON(w, http.StatusOK, setupReview{ID: id, Config: plan.config, Current: plan.current, Notice: notice})
 }
 
 func (s *setupWebSession) handleApply(w http.ResponseWriter, id string) {

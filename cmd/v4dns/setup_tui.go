@@ -19,10 +19,7 @@ import (
 
 func launchSetupTUI(p profile.DNSProfile, ipv6 string, restoreExisting bool) error {
 	terminal, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
-	if err != nil || os.Getenv("TERM") == "dumb" || os.Getenv("TERM") == "" {
-		if terminal != nil {
-			terminal.Close()
-		}
+	if err != nil {
 		return errors.New("terminal setup needs an interactive TTY with a terminal type; use 'v4dns setup --plain' for a basic prompt")
 	}
 	defer terminal.Close()
@@ -101,7 +98,11 @@ func runSetupTUI(ctx context.Context, terminal *os.File, p profile.DNSProfile, i
 			if err := applyReviewedSetup(snapshot, plan); err != nil {
 				return err
 			}
-			fmt.Fprintln(terminal, "DNS applied and verified. To restore the previous settings, run 'v4dns rollback'.")
+			executable, err := os.Executable()
+			if err != nil {
+				executable = "v4dns"
+			}
+			fmt.Fprintf(terminal, "DNS applied and verified. To restore the previous settings, run %q rollback.\n", executable)
 			return nil
 		case "exit":
 			fmt.Fprintln(terminal, "Setup closed. No DNS changes were made.")

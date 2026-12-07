@@ -13,6 +13,7 @@ import (
 
 type terminalTestDriver struct {
 	output bytes.Buffer
+	needle string
 	sent   bool
 	input  io.Writer
 	keys   string
@@ -20,7 +21,7 @@ type terminalTestDriver struct {
 
 func (driver *terminalTestDriver) Write(data []byte) (int, error) {
 	n, err := driver.output.Write(data)
-	if !driver.sent && bytes.Contains(driver.output.Bytes(), []byte("Apply the reviewed DNS configuration")) {
+	if !driver.sent && bytes.Contains(driver.output.Bytes(), []byte(driver.needle)) {
 		driver.sent = true
 		if _, sendErr := io.WriteString(driver.input, driver.keys); sendErr != nil {
 			return n, sendErr
@@ -29,27 +30,35 @@ func (driver *terminalTestDriver) Write(data []byte) (int, error) {
 	return n, err
 }
 
+// Feed keys only after the actual prompt appears. Terminal initialization
+// can consume input while negotiating tty capabilities.
+func runSetupOnPTY(ctx context.Context, command, needle, keys string) (string, bool, error) {
+	cmd := exec.CommandContext(ctx, "script", "-qefc", command, "/dev/null")
+	cmd.Env = append(os.Environ(), "TERM=screen-256color", "COLORFGBG=15;0")
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return "", false, err
+	}
+	defer stdin.Close()
+	driver := &terminalTestDriver{needle: needle, input: stdin, keys: keys}
+	cmd.Stdout, cmd.Stderr = driver, driver
+	err = cmd.Run()
+	return driver.output.String(), driver.sent, err
+}
+
 func verifyTerminalSetupOnVM(t *testing.T, ctx context.Context, binaryPath string) {
 	t.Helper()
 	command := "'" + strings.ReplaceAll(binaryPath, "'", "'\\''") + "' setup --ipv6 off --dns-v4 '127.0.0.2#dns.fixture.test'"
 	run := func(keys string) string {
 		t.Helper()
-		cmd := exec.CommandContext(ctx, "script", "-qefc", command, "/dev/null")
-		cmd.Env = append(os.Environ(), "TERM=xterm-256color", "COLORFGBG=15;0")
-		stdin, err := cmd.StdinPipe()
+		out, sent, err := runSetupOnPTY(ctx, command, "Apply the reviewed DNS configuration", keys)
 		if err != nil {
-			t.Fatal(err)
+			t.Fatalf("TUI command: %v\n%s", err, out)
 		}
-		defer stdin.Close()
-		driver := &terminalTestDriver{input: stdin, keys: keys}
-		cmd.Stdout, cmd.Stderr = driver, driver
-		if err := cmd.Run(); err != nil {
-			t.Fatalf("TUI command: %v\n%s", err, driver.output.String())
+		if !sent {
+			t.Fatalf("TUI did not display an apply choice after review:\n%s", out)
 		}
-		if !driver.sent {
-			t.Fatalf("TUI did not display an apply choice after review:\n%s", driver.output.String())
-		}
-		return driver.output.String()
+		return out
 	}
 	out := run("\r")
 	if !strings.Contains(out, "Setup closed") || !strings.Contains(out, "DNSSEC=yes") {

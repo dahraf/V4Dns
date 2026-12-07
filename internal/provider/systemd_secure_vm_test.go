@@ -87,10 +87,8 @@ func TestResolvedSecureHostedVM(t *testing.T) {
 	}
 	runSetup := func(answer, resolver string) (string, error) {
 		command := "'" + strings.ReplaceAll(binaryPath, "'", "'\\''") + "' setup --plain --ipv6 off --dns-v4 '" + resolver + "'"
-		cmd := exec.CommandContext(ctx, "script", "-qefc", command, "/dev/null")
-		cmd.Stdin = strings.NewReader(answer)
-		out, err := cmd.CombinedOutput()
-		return string(out), err
+		out, _, err := runSetupOnPTY(ctx, command, "Apply these DNS settings? [y/N]", answer)
+		return out, err
 	}
 	const prompt = "Apply these DNS settings? [y/N]"
 	const endpoint = "127.0.0.2#dns.fixture.test"

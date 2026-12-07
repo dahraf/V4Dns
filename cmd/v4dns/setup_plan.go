@@ -52,6 +52,11 @@ var resolvedOptions = []resolvedOption{
 var domainLabel = regexp.MustCompile(`^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$`)
 var refuseRRs = strings.Fields("A AAAA ANY AFSDB APL AVC CAA CDNSKEY CDS CERT CNAME CSYNC DHCID DLV DNAME DNSKEY DS EUI48 EUI64 HINFO HIP HTTPS IPSECKEY KEY KX LOC MX NAPTR NS NSEC NSEC3 NSEC3PARAM OPENPGPKEY PTR RP RRSIG SMIMEA SOA SRV SSHFP SVCB TA TKEY TLSA TSIG TXT URI ZONEMD")
 
+const (
+	noticeIPv6Omitted = "IPv6 was omitted because a usable route or reachable resolver could not be verified."
+	noticeFiltered    = "The plan includes only the resolvers that passed preflight."
+)
+
 type setupPlan struct {
 	config   string
 	current  string
@@ -182,9 +187,9 @@ func prepareSetupPlan(ctx context.Context, snapshot system.Snapshot, systemdVers
 		active = append(active, selected.IPv6...)
 	}
 	if !useIPv6 && ipv6 != "" {
-		plan.notice = "IPv6 was omitted because a usable route or reachable resolver could not be verified."
+		plan.notice = noticeIPv6Omitted
 	} else if len(selected.IPv4) < len(p.IPv4) || len(selected.IPv6) < len(p.IPv6) {
-		plan.notice = "The plan includes only the resolvers that passed preflight."
+		plan.notice = noticeFiltered
 	}
 	fallback, err := renderFallback(ctx, snapshot, form, strictTLS, useIPv6)
 	if err != nil {

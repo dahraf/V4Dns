@@ -525,7 +525,7 @@ func printUsage() {
 	fmt.Printf(`V4Dns — safe, repeatable server DNS configuration
 
 Usage:
-  v4dns setup [--ipv6 auto|on|off]            Check, review, and confirm strict DNS
+  v4dns setup [--ipv6 auto|on|off]            Open guided terminal setup
   v4dns setup --web [--port 8765]             Open temporary browser setup over SSH
   v4dns doctor [--json]                       Inspect host and active DNS manager
   v4dns plan [--ipv6 auto|on|off]              Preview the DNS configuration

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/dahraf/V4Dns/internal/profile"
 	"github.com/dahraf/V4Dns/internal/provider"
@@ -51,14 +52,45 @@ var resolvedOptions = []resolvedOption{
 var domainLabel = regexp.MustCompile(`^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$`)
 var refuseRRs = strings.Fields("A AAAA ANY AFSDB APL AVC CAA CDNSKEY CDS CERT CNAME CSYNC DHCID DLV DNAME DNSKEY DS EUI48 EUI64 HINFO HIP HTTPS IPSECKEY KEY KX LOC MX NAPTR NS NSEC NSEC3 NSEC3PARAM OPENPGPKEY PTR RP RRSIG SMIMEA SOA SRV SSHFP SVCB TA TKEY TLSA TSIG TXT URI ZONEMD")
 
-type browserSetupPlan struct {
+type setupPlan struct {
 	config   string
 	current  string
 	security provider.ResolvedSecurity
 	notice   string
 }
 
-func existingBrowserSettings(config string, security provider.ResolvedSecurity) setupSettings {
+func initialSetupSettings(parent context.Context, p profile.DNSProfile, ipv6 string, restoreExisting bool) setupSettings {
+	initial := setupSettings{
+		IPv6: ipv6, DNSv4: strings.Join(p.IPv4, ", "), DNSv6: strings.Join(p.IPv6, ", "),
+		DNSOverTLS: "yes", DNSSEC: "yes", Fallback: "none", Advanced: map[string]string{},
+	}
+	if restoreExisting {
+		ctx, cancel := context.WithTimeout(parent, 5*time.Second)
+		defer cancel()
+		if current, err := inspectSetup(ctx); err == nil && current != "" {
+			if security, err := provider.ResolvedSecurityStatus(ctx); err == nil {
+				return settingsFromManagedConfig(current, security)
+			}
+		}
+	}
+	return initial
+}
+
+func applyReviewedSetup(snapshot system.Snapshot, plan setupPlan) error {
+	actual, err := setupHost()
+	if err != nil {
+		return err
+	}
+	if actual.ResolvConfTarget != snapshot.ResolvConfTarget {
+		return fmt.Errorf("the resolver symlink changed; restart setup")
+	}
+	// A browser disconnect must not interrupt a resolver transaction.
+	return commitSetup(context.Background(), plan.current, provider.ApplyOptions{
+		Config: plan.config, Security: &plan.security,
+	})
+}
+
+func settingsFromManagedConfig(config string, security provider.ResolvedSecurity) setupSettings {
 	settings := setupSettings{
 		IPv6: "auto", DNSOverTLS: security.DNSOverTLS, DNSSEC: security.DNSSEC,
 		Fallback: "system", Advanced: map[string]string{},
@@ -110,8 +142,8 @@ func splitSetupEndpoints(value string) (string, string) {
 	return strings.Join(ipv4, ", "), strings.Join(ipv6, ", ")
 }
 
-func makeBrowserSetupPlan(ctx context.Context, snapshot system.Snapshot, systemdVersion int, form setupSettings) (browserSetupPlan, error) {
-	var plan browserSetupPlan
+func prepareSetupPlan(ctx context.Context, snapshot system.Snapshot, systemdVersion int, form setupSettings) (setupPlan, error) {
+	var plan setupPlan
 	var err error
 	plan.current, err = inspectSetup(ctx)
 	if err != nil {
@@ -150,9 +182,9 @@ func makeBrowserSetupPlan(ctx context.Context, snapshot system.Snapshot, systemd
 		active = append(active, selected.IPv6...)
 	}
 	if !useIPv6 && ipv6 != "" {
-		plan.notice = "IPv6 در طرح نهایی لحاظ نشد. مسیر یا پاسخ DNS قابل تأیید نبود."
+		plan.notice = "IPv6 was omitted because a usable route or reachable resolver could not be verified."
 	} else if len(selected.IPv4) < len(p.IPv4) || len(selected.IPv6) < len(p.IPv6) {
-		plan.notice = "فقط resolverهایی که بررسی دسترسی را گذراندند در طرح نشان داده می‌شوند."
+		plan.notice = "The plan includes only the resolvers that passed preflight."
 	}
 	fallback, err := renderFallback(ctx, snapshot, form, strictTLS, useIPv6)
 	if err != nil {

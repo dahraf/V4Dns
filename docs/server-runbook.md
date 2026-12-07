@@ -32,27 +32,43 @@ sudo mv -fT /usr/local/bin/v4dns.new /usr/local/bin/v4dns
 /usr/local/bin/v4dns version
 ```
 
-## Run guided secure setup
+## Set up DNS in the server terminal
 
-With an installed binary, run this from a terminal on the server:
+With an installed binary, run this inside an interactive shell on the server:
 
 ```sh
 sudo v4dns setup
 ```
 
-From a reviewed source checkout, run `bash scripts/setup.sh`. On amd64,
-arm64, ARMv6/v7 and 386 Linux it can fetch a pinned Go toolchain and verify
-its SHA-256 checksum when Go is absent or older than 1.22. The build remains
-in the checkout at `bin/v4dns` for later rollback. The temporary compiler
-does not install system packages. Remote sessions need a TTY, such as
-`ssh -t`.
+From a reviewed V4Dns source checkout, run this instead:
 
-Guided setup requires active systemd-resolved ownership. It checks for
-competing link or global DNS, probes authenticated DoT, and prints the
-exact configuration before asking for one confirmation. Enter `y` or
-`yes` to apply. A blank input cancels. An existing matching and healthy
-configuration needs no change. Runtime DNS verification and rollback
-still run through the same provider as the manual apply command.
+```sh
+bash scripts/setup.sh
+```
+
+The launcher builds the binary and opens the terminal menu in the same
+shell. On amd64, arm64, ARMv6/v7 and 386 Linux it can fetch a pinned Go
+toolchain and verify its SHA-256 checksum when Go is absent or older than
+1.22. The build downloads checksum-pinned Go modules from the Go module
+proxy. The compiler stays in temporary storage and the binary remains in
+the checkout at `bin/v4dns` for future use and rollback.
+
+The menu checks systemd-resolved ownership, competing DNS sources and
+resolver reachability, then displays the exact drop-in. Use arrow keys
+and Enter to choose an action. **Exit without applying** is the safe
+default. Resolver settings, DoT, DNSSEC, IPv6 and the advanced options are
+editable in the menu. A change runs a new review. The existing managed
+settings are loaded when available, so you can also reopen the menu to
+change a working setup. Applying requires selecting the reviewed
+configuration and uses the same verification and rollback as the manual
+apply command.
+
+If a provider owns per-link DNS, the guided flow displays the conflicting
+entries and withholds apply. The guided tool cannot assume a global
+profile is safe on an unsupported or ambiguous resolver stack. Use
+`v4dns doctor` for read-only inspection. For a minimal terminal or a
+terminal that exposes only basic input, `sudo v4dns setup --plain` provides
+the text-only preview and safe confirmation prompt.
 
 ## Use the temporary browser panel
 

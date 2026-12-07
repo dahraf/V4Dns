@@ -60,7 +60,7 @@ if ! [[ $go_version =~ ^go[[:space:]]version[[:space:]]go([0-9]+)\.([0-9]+) ]] |
 fi
 
 mkdir -p "$source_dir/bin"
-GOPROXY=off "$go_binary" build -trimpath -buildvcs=false -o "$workspace/v4dns" ./cmd/v4dns
+GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org "$go_binary" build -mod=readonly -trimpath -buildvcs=false -o "$workspace/v4dns" ./cmd/v4dns
 binary="$source_dir/bin/v4dns"
 staged=$(mktemp "$source_dir/bin/.v4dns-XXXXXXXX")
 install -m 0755 "$workspace/v4dns" "$staged"

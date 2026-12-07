@@ -86,7 +86,7 @@ func TestResolvedSecureHostedVM(t *testing.T) {
 		t.Fatal(err)
 	}
 	runSetup := func(answer, resolver string) (string, error) {
-		command := "'" + strings.ReplaceAll(binaryPath, "'", "'\\''") + "' setup --ipv6 off --dns-v4 '" + resolver + "'"
+		command := "'" + strings.ReplaceAll(binaryPath, "'", "'\\''") + "' setup --plain --ipv6 off --dns-v4 '" + resolver + "'"
 		cmd := exec.CommandContext(ctx, "script", "-qefc", command, "/dev/null")
 		cmd.Stdin = strings.NewReader(answer)
 		out, err := cmd.CombinedOutput()
@@ -138,6 +138,7 @@ func TestResolvedSecureHostedVM(t *testing.T) {
 		t.Fatalf("rollback did not restore the clean state: %v", err)
 	}
 	verifyBrowserSetupOnVM(t, ctx, binaryPath)
+	verifyTerminalSetupOnVM(t, ctx, binaryPath)
 }
 
 func startSecureVMFixture(t *testing.T) {

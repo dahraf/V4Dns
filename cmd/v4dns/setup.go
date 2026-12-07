@@ -19,6 +19,7 @@ import (
 func runSetup(args []string) error {
 	fs := flag.NewFlagSet("setup", flag.ContinueOnError)
 	web := fs.Bool("web", false, "start a temporary loopback-only browser setup")
+	plain := fs.Bool("plain", false, "use a text-only preview and confirmation prompt")
 	port := fs.Int("port", 8765, "local port for --web")
 	ipv6 := fs.String("ipv6", "auto", "IPv6 mode: auto, on, or off")
 	v4 := fs.String("dns-v4", "", "comma-separated IPv4 IP#certificate-hostname endpoints")
@@ -38,6 +39,18 @@ func runSetup(args []string) error {
 	p, err := profileFromFlags(fs, *v4, *v6, *ipv6, true)
 	if err != nil {
 		return err
+	}
+	if *web && *plain {
+		return errors.New("--web and --plain cannot be combined")
+	}
+	if !*web && !*plain {
+		restoreExisting := true
+		fs.Visit(func(f *flag.Flag) {
+			if f.Name == "dns-v4" || f.Name == "dns-v6" || f.Name == "ipv6" {
+				restoreExisting = false
+			}
+		})
+		return launchSetupTUI(p, *ipv6, restoreExisting)
 	}
 	snapshot, err := setupHost()
 	if err != nil {

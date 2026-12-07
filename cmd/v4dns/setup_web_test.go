@@ -16,10 +16,10 @@ func TestWebSetupReviewAndConsent(t *testing.T) {
 	called := 0
 	session := &setupWebSession{
 		host: host, token: "test-token",
-		review: func(_ context.Context, form setupSettings) (browserSetupPlan, error) {
-			return browserSetupPlan{config: form.DNSv4, current: "previous"}, nil
+		review: func(_ context.Context, form setupSettings) (setupPlan, error) {
+			return setupPlan{config: form.DNSv4, current: "previous"}, nil
 		},
-		apply: func(plan browserSetupPlan) error {
+		apply: func(plan setupPlan) error {
 			called++
 			if plan.config != "reviewed" || plan.current != "previous" {
 				t.Fatalf("unreviewed settings reached the writer: %+v", plan)
@@ -91,7 +91,7 @@ func TestAdvancedResolvedChoices(t *testing.T) {
 }
 
 func TestBrowserSetupRestoresCurrentOptions(t *testing.T) {
-	settings := existingBrowserSettings("[Resolve]\nDNS=2001:4860:4860::8888#dns.google\nFallbackDNS=\nCache=no-negative\nDNSSEC=yes\n",
+	settings := settingsFromManagedConfig("[Resolve]\nDNS=2001:4860:4860::8888#dns.google\nFallbackDNS=\nCache=no-negative\nDNSSEC=yes\n",
 		provider.ResolvedSecurity{DNSOverTLS: "yes", DNSSEC: "yes"})
 	if settings.IPv6 != "on" || settings.DNSv4 != "" || settings.DNSv6 != "2001:4860:4860::8888#dns.google" ||
 		settings.Fallback != "none" || settings.Advanced["Cache"] != "no-negative" {

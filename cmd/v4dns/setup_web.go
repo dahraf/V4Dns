@@ -23,7 +23,6 @@ import (
 	"time"
 
 	"github.com/dahraf/V4Dns/internal/profile"
-	"github.com/dahraf/V4Dns/internal/provider"
 	"github.com/dahraf/V4Dns/internal/system"
 )
 
@@ -48,14 +47,14 @@ type setupWebSession struct {
 	host   string
 	token  string
 	state  setupWebState
-	review func(context.Context, setupSettings) (browserSetupPlan, error)
-	apply  func(browserSetupPlan) error
+	review func(context.Context, setupSettings) (setupPlan, error)
+	apply  func(setupPlan) error
 	close  context.CancelFunc
 
 	mu     sync.Mutex
 	busy   bool
 	planID string
-	plan   browserSetupPlan
+	plan   setupPlan
 }
 
 func serveSetup(snapshot system.Snapshot, p profile.DNSProfile, ipv6 string, port int) error {
@@ -80,38 +79,18 @@ func serveSetup(snapshot system.Snapshot, p profile.DNSProfile, ipv6 string, por
 	if err != nil {
 		return err
 	}
-	initial := setupSettings{
-		IPv6: ipv6, DNSv4: strings.Join(p.IPv4, ", "), DNSv6: strings.Join(p.IPv6, ", "),
-		DNSOverTLS: "yes", DNSSEC: "yes", Fallback: "none", Advanced: map[string]string{},
-	}
-	checkCtx, stop := context.WithTimeout(ctx, 5*time.Second)
-	if current, err := inspectSetup(checkCtx); err == nil && current != "" {
-		if security, err := provider.ResolvedSecurityStatus(checkCtx); err == nil {
-			initial = existingBrowserSettings(current, security)
-		}
-	}
-	stop()
+	initial := initialSetupSettings(ctx, p, ipv6, true)
 	session := &setupWebSession{
 		host: listener.Addr().String(), token: token, close: closeSession,
 		state: setupWebState{
 			OS: valueOr(snapshot.OSName, "Linux"), Systemd: version, Options: resolvedOptions,
 			Settings: initial,
 		},
-		review: func(ctx context.Context, form setupSettings) (browserSetupPlan, error) {
-			return makeBrowserSetupPlan(ctx, snapshot, version, form)
+		review: func(ctx context.Context, form setupSettings) (setupPlan, error) {
+			return prepareSetupPlan(ctx, snapshot, version, form)
 		},
-		apply: func(plan browserSetupPlan) error {
-			actual, err := setupHost()
-			if err != nil {
-				return err
-			}
-			if actual.ResolvConfTarget != snapshot.ResolvConfTarget {
-				return errors.New("the resolver symlink changed; restart browser setup")
-			}
-			// A browser disconnect must not interrupt a resolver transaction.
-			return commitSetup(context.Background(), plan.current, provider.ApplyOptions{
-				Config: plan.config, Security: &plan.security,
-			})
+		apply: func(plan setupPlan) error {
+			return applyReviewedSetup(snapshot, plan)
 		},
 	}
 	server := &http.Server{

@@ -58,10 +58,7 @@ func ApplySystemdResolved(ctx context.Context, opts ApplyOptions) error {
 	return applyResolvedDropIn(ctx, resolvedFiles{ResolvedDropIn, StateFile, BackupDir}, opts.Config,
 		restartResolved, func(ctx context.Context) error {
 			if opts.Security != nil {
-				if err := verifyEffectiveResolvedDNS(ctx, opts.Config); err != nil {
-					return err
-				}
-				return verifyResolvedPolicy(ctx, runResolvectl, *opts.Security)
+				return VerifySystemdResolvedPolicy(ctx, opts.Config, *opts.Security)
 			}
 			return VerifySystemdResolved(ctx, opts.Config, opts.Secure)
 		})
@@ -129,6 +126,13 @@ func VerifySystemdResolved(ctx context.Context, config string, secure bool) erro
 		return verifyResolvedSecurity(ctx, runResolvectl)
 	}
 	return verifySystemDNS(ctx)
+}
+
+func VerifySystemdResolvedPolicy(ctx context.Context, config string, security ResolvedSecurity) error {
+	if err := verifyEffectiveResolvedDNS(ctx, config); err != nil {
+		return err
+	}
+	return verifyResolvedPolicy(ctx, runResolvectl, security)
 }
 
 func verifyEffectiveResolvedDNS(ctx context.Context, config string) error {

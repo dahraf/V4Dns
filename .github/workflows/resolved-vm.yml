@@ -13,6 +13,7 @@ on:
       - 'scripts/test-networkmanager-vm.sh'
       - 'scripts/test-portable-linux.sh'
       - 'go.mod'
+      - 'go.sum'
   workflow_dispatch:
 
 permissions:

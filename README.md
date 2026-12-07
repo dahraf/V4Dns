@@ -32,12 +32,13 @@ for provider-specific constraints and test details.
 
 Host applications that use the system resolver follow its effective DNS
 configuration. Applications, containers, and VPN clients can choose a
-different resolver, including their own DoH or DNS proxy. When Cloudflare
-WARP or the Cloudflare One Client manages DNS, its client mode determines
-where queries go. For example, Cloudflare One Client's default Traffic and
-DNS mode sends DNS through its own client resolver. Using Cloudflare's
-public resolver in V4Dns does not enable WARP. See
-[Cloudflare One Client modes](https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/configure/modes/).
+different resolver, including their own DoH or DNS proxy. For the Cloudflare One Client, Traffic only (`TunnelOnly`) leaves DNS
+resolution with the operating system. Traffic and DNS and DNS only send
+queries through the client's DNS resolver. Cloudflare also documents
+potential IPv6 DNS connectivity issues in Traffic only mode when IPv6 DNS
+server addresses are routed through WARP. See
+[Cloudflare One Client modes](https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/configure/modes/)
+and [known IPv6 DNS limitations](https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/troubleshooting/known-limitations/#ipv6-dns-resolution-in-traffic-only-mode).
 
 ## Goals
 

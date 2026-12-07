@@ -374,20 +374,38 @@ func captureInstallChange(path string, after []byte) (installChange, error) {
 }
 
 func checkInstallChange(change installChange, beforeOnly bool) error {
-	current, err := readResolvedDropIn(change.Path)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := ensureInstallDir(filepath.Dir(change.Path), 0); err != nil {
 		return err
 	}
-	if (current == nil) == (change.Before == nil) && bytes.Equal(current, change.Before) {
+	info, err := os.Lstat(change.Path)
+	if errors.Is(err, os.ErrNotExist) && change.Before == nil {
 		return nil
 	}
-	if !beforeOnly && bytes.Equal(current, change.After) {
+	if err != nil {
+		return fmt.Errorf("inspect %s: %w", change.Path, err)
+	}
+	mode := uint32(info.Mode().Perm())
+	current, err := readResolvedDropIn(change.Path)
+	if err != nil {
+		return err
+	}
+	if change.Before != nil && mode == change.BeforeMode && bytes.Equal(current, change.Before) {
+		return nil
+	}
+	if !beforeOnly && mode == 0644 && bytes.Equal(current, change.After) {
 		return nil
 	}
 	return fmt.Errorf("%s changed since review; refusing to overwrite newer edits", change.Path)
 }
 
 func checkInstallApplied(change installChange) error {
+	if err := ensureInstallDir(filepath.Dir(change.Path), 0); err != nil {
+		return err
+	}
+	info, err := os.Lstat(change.Path)
+	if err != nil || info.Mode().Perm() != 0644 {
+		return fmt.Errorf("%s changed after install; refusing to overwrite newer edits", change.Path)
+	}
 	current, err := readResolvedDropIn(change.Path)
 	if err != nil || !bytes.Equal(current, change.After) {
 		return fmt.Errorf("%s changed after install; refusing to overwrite newer edits", change.Path)
@@ -408,6 +426,11 @@ func writeInstallBackup(ctx context.Context, reviewed TerminalInstallPlan, files
 	paths := []string{"/etc/systemd/resolved.conf", "/etc/resolv.conf"}
 	if reviewed.Networkd != nil {
 		paths = append(paths, reviewed.Networkd.Source)
+		config, err := installCommand(ctx, "networkctl", "--no-pager", "cat", "@"+reviewed.Networkd.Interface)
+		if err != nil {
+			return record, fmt.Errorf("capture effective networkd configuration: %w", err)
+		}
+		record.Snapshot["effective networkd configuration"] = config
 	}
 	for _, path := range paths {
 		content, err := os.ReadFile(path)
@@ -423,7 +446,7 @@ func writeInstallBackup(ctx context.Context, reviewed TerminalInstallPlan, files
 		return record, err
 	}
 	record.Snapshot["/etc/resolv.conf symlink"] = link
-	status, err := runResolvectl(ctx, "status", "--no-pager")
+	status, err := runResolvectl(ctx, "--no-pager", "status")
 	if err != nil {
 		return record, err
 	}
@@ -556,6 +579,9 @@ func ensureInstallDir(path string, mode os.FileMode) error {
 	}
 	info, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
+		if mode == 0 {
+			return nil
+		}
 		return os.Mkdir(path, mode)
 	}
 	if err != nil {

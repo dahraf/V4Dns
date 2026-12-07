@@ -125,3 +125,29 @@ func TestResolvedManualRollbackCanRetryRestart(t *testing.T) {
 		t.Fatalf("successful rollback should clear its state, got %v", err)
 	}
 }
+
+func TestResolvedApplyRefusesDanglingSymlink(t *testing.T) {
+	dir := t.TempDir()
+	files := resolvedFiles{
+		target:  filepath.Join(dir, "60-v4dns.conf"),
+		state:   filepath.Join(dir, "state.json"),
+		backups: filepath.Join(dir, "backups"),
+	}
+	missing := filepath.Join(dir, "missing.conf")
+	if err := os.Symlink(missing, files.target); err != nil {
+		t.Fatal(err)
+	}
+	unexpected := func(context.Context) error {
+		t.Fatal("restart or verification ran despite an unmanaged symlink")
+		return nil
+	}
+	if err := applyResolvedDropIn(context.Background(), files, managedMarker, unexpected, unexpected); err == nil {
+		t.Fatal("expected a refusal for an unmanaged symlink")
+	}
+	if target, err := os.Readlink(files.target); err != nil || target != missing {
+		t.Fatalf("symlink changed: %q, %v", target, err)
+	}
+	if _, err := os.Stat(files.state); !os.IsNotExist(err) {
+		t.Fatalf("rollback state should be absent, got %v", err)
+	}
+}

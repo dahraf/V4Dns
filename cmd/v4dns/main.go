@@ -41,10 +41,29 @@ func run(args []string) error {
 	case "apply":
 		return runApply(args[1:])
 	case "rollback":
+		if len(args) != 1 {
+			return errors.New("usage: v4dns rollback")
+		}
+		lock, err := lockMutation()
+		if err != nil {
+			return err
+		}
+		defer lock.Close()
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		if _, err := os.Stat(provider.NetworkManagerStateFile); err == nil {
+		_, nmErr := os.Stat(provider.NetworkManagerStateFile)
+		if nmErr == nil {
+			_, resolvedErr := os.Stat(provider.StateFile)
+			if resolvedErr == nil {
+				return errors.New("rollback records exist for both resolver providers; inspect /var/lib/v4dns before selecting the configuration to recover")
+			}
+			if !os.IsNotExist(resolvedErr) {
+				return fmt.Errorf("inspect systemd-resolved rollback state: %w", resolvedErr)
+			}
 			return provider.RollbackNetworkManager(ctx)
+		}
+		if !os.IsNotExist(nmErr) {
+			return fmt.Errorf("inspect NetworkManager rollback state: %w", nmErr)
 		}
 		return provider.RollbackSystemdResolved(ctx)
 	default:
@@ -161,6 +180,9 @@ func runPlan(args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
+	if fs.NArg() != 0 {
+		return fmt.Errorf("unexpected positional argument %q", fs.Arg(0))
+	}
 	if err := validateIPv6Mode(*ipv6Mode); err != nil {
 		return err
 	}
@@ -259,12 +281,22 @@ func runApply(args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
+	if fs.NArg() != 0 {
+		return fmt.Errorf("unexpected positional argument %q", fs.Arg(0))
+	}
 	if err := validateIPv6Mode(*ipv6Mode); err != nil {
 		return err
 	}
 	p, err := profileFromFlags(fs, *dnsV4, *dnsV6, *ipv6Mode, *secure)
 	if err != nil {
 		return err
+	}
+	if *yes && !*dryRun {
+		lock, err := lockMutation()
+		if err != nil {
+			return err
+		}
+		defer lock.Close()
 	}
 	snapshot, err := system.Detect("/")
 	if err != nil {

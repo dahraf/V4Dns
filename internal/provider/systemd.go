@@ -99,7 +99,7 @@ func restartResolved(ctx context.Context) error {
 func applyResolvedDropIn(ctx context.Context, files resolvedFiles, config string, restart, verify func(context.Context) error) error {
 	var previous []byte
 	previousExists := false
-	if b, err := os.ReadFile(files.target); err == nil {
+	if b, err := readResolvedDropIn(files.target); err == nil {
 		previous, previousExists = b, true
 		if !strings.HasPrefix(string(b), managedMarker) {
 			return fmt.Errorf("%s already exists and is not managed by V4Dns; refusing to overwrite it", files.target)
@@ -173,7 +173,7 @@ func applyResolvedDropIn(ctx context.Context, files resolvedFiles, config string
 	if err := writeAtomic(files.target, []byte(config), 0644); err != nil {
 		cause := fmt.Errorf("write systemd-resolved drop-in: %w", err)
 		// A directory sync can fail after rename; inspect before discarding the new rollback record.
-		current, readErr := os.ReadFile(files.target)
+		current, readErr := readResolvedDropIn(files.target)
 		switch {
 		case readErr == nil && string(current) == config:
 			return recoverChange(cause)
@@ -232,8 +232,19 @@ func rollbackResolvedDropIn(ctx context.Context, files resolvedFiles, restart fu
 	return nil
 }
 
+func readResolvedDropIn(path string) ([]byte, error) {
+	fileInfo, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !fileInfo.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s is not a regular file; refusing to manage it", path)
+	}
+	return os.ReadFile(path)
+}
+
 func restoreStateFile(st state) error {
-	current, err := os.ReadFile(st.TargetPath)
+	current, err := readResolvedDropIn(st.TargetPath)
 	if err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("read current managed file: %w", err)
 	}

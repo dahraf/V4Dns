@@ -25,6 +25,7 @@ V4Dns is a small Go-based host utility designed to detect the active DNS stack, 
 | JSON diagnostics | Implemented (`doctor --json`) |
 | DNS plan preview | Implemented for supported providers |
 | Direct IPv4/IPv6 DNS reachability probe | Implemented |
+| Authenticated DNS-over-TLS and strict DNSSEC | Opt-in on systemd-resolved via `--secure` |
 | Custom provider/private resolver lists | IPv4 or dual-stack; IPv6-only with systemd-resolved |
 | `systemd-resolved` managed drop-in | Implemented; guarded backup, verification and rollback |
 | systemd-resolved per-link DNS inspection | Implemented; apply is blocked when per-link DNS exists |
@@ -54,6 +55,9 @@ mkdir -p ./bin
 go build -o ./bin/v4dns ./cmd/v4dns
 ./bin/v4dns doctor
 ```
+
+For server installation, secure apply, recovery, and pinned source upgrades,
+see the [Linux server runbook](docs/server-runbook.md).
 
 ## Commands
 
@@ -89,8 +93,9 @@ public record and reject a deliberately invalid DNSSEC record. Restricted
 private resolvers that cannot resolve those two public test zones fail closed.
 If verification fails, the previous managed settings are restored.
 
-Without `--secure`, V4Dns leaves the host's DNS-over-TLS and DNSSEC policy
-alone. The secure profile does not make changes to Netplan, DHCP,
+Without `--secure`, the generated drop-in has no DNS-over-TLS or DNSSEC
+settings. Reapplying without the flag removes settings from an earlier
+V4Dns secure apply, leaving other system policy sources in effect. The secure profile does not make changes to Netplan, DHCP,
 Cloud-init or Hiddify. If another manager supplies per-link DNS, V4Dns
 refuses the global apply rather than changing the interface.
 

@@ -55,7 +55,7 @@ func runSetupTUI(ctx context.Context, terminal *os.File, p profile.DNSProfile, i
 	}
 	settings := initialSetupSettings(ctx, p, ipv6, restoreExisting)
 	if reviewNow {
-		done, err := installFromTUI(ctx, terminal, snapshot, version, settings)
+		done, err := installFromTUI(ctx, terminal, version, settings)
 		if err != nil || done {
 			return err
 		}
@@ -74,7 +74,7 @@ func runSetupTUI(ctx context.Context, terminal *os.File, p profile.DNSProfile, i
 		}
 		switch action {
 		case "install":
-			done, err := installFromTUI(ctx, terminal, snapshot, version, settings)
+			done, err := installFromTUI(ctx, terminal, version, settings)
 			if err != nil || done {
 				return err
 			}
@@ -95,7 +95,11 @@ func runSetupTUI(ctx context.Context, terminal *os.File, p profile.DNSProfile, i
 	}
 }
 
-func installFromTUI(ctx context.Context, terminal *os.File, snapshot system.Snapshot, version int, settings setupSettings) (bool, error) {
+func installFromTUI(ctx context.Context, terminal *os.File, version int, settings setupSettings) (bool, error) {
+	snapshot, err := system.Detect("/")
+	if err != nil {
+		return false, err
+	}
 	fmt.Fprintln(terminal, "\n1 / Server checks")
 	if version > 0 {
 		fmt.Fprintf(terminal, "  systemd version: %d\n", version)

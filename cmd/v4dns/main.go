@@ -475,10 +475,15 @@ func probeDNSProfileWithReport(ctx context.Context, snapshot system.Snapshot, ip
 		}
 		return reachable
 	}
-	if len(p.IPv4) > 0 {
+	ipv4Configured := len(p.IPv4) > 0
+	var ipv4Err error
+	if ipv4Configured {
 		p.IPv4 = probe(ctx, p.IPv4)
 		if len(p.IPv4) == 0 {
-			return p, false, fmt.Errorf("no configured IPv4 resolver passed the %s probe; no changes made", probeType)
+			ipv4Err = fmt.Errorf("no configured IPv4 resolver passed the %s probe; no changes made", probeType)
+			if report == nil {
+				return p, false, ipv4Err
+			}
 		}
 		if !p.Secure && p.Name != "custom" {
 			p.FallbackIPv4 = provider.ReachableResolvers(ctx, p.FallbackIPv4)
@@ -489,7 +494,7 @@ func probeDNSProfileWithReport(ctx context.Context, snapshot system.Snapshot, ip
 	}
 
 	useIPv6 := false
-	ipv6Required := ipv6Mode == "on" || len(p.IPv4) == 0
+	ipv6Required := ipv6Mode == "on" || !ipv4Configured
 	if ipv6Mode != "off" && len(p.IPv6) > 0 {
 		if !snapshot.IPv6DefaultRoute {
 			if report != nil {
@@ -498,7 +503,7 @@ func probeDNSProfileWithReport(ctx context.Context, snapshot system.Snapshot, ip
 				}
 			}
 			if ipv6Required {
-				return p, false, errors.New("IPv6 is required but no IPv6 default route was detected; refusing to apply")
+				return p, false, errors.Join(ipv4Err, errors.New("IPv6 is required but no IPv6 default route was detected; refusing to apply"))
 			}
 		} else {
 			p.IPv6 = probe(ctx, p.IPv6)
@@ -513,11 +518,11 @@ func probeDNSProfileWithReport(ctx context.Context, snapshot system.Snapshot, ip
 				}
 				useIPv6 = true
 			} else if ipv6Required {
-				return p, false, fmt.Errorf("IPv6 is required but no resolver passed the %s probe; no changes made", probeType)
+				return p, false, errors.Join(ipv4Err, fmt.Errorf("IPv6 is required but no resolver passed the %s probe; no changes made", probeType))
 			}
 		}
 	}
-	return p, useIPv6, nil
+	return p, useIPv6, ipv4Err
 }
 
 func profileFromFlags(fs *flag.FlagSet, v4, v6, ipv6Mode string, secure bool) (profile.DNSProfile, error) {

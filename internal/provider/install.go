@@ -26,6 +26,7 @@ var installIDPattern = regexp.MustCompile(`^[a-f0-9]{24}$`)
 type TerminalInstallPlan struct {
 	Current  string
 	DNS      []string
+	Security ResolvedSecurity
 	Networkd *NetworkdInstallPlan
 }
 
@@ -109,6 +110,10 @@ func PlanTerminalInstall(ctx context.Context) (TerminalInstallPlan, error) {
 		if err != nil {
 			return plan, fmt.Errorf("%w: %w", ErrPerLinkDNSActive, err)
 		}
+	}
+	plan.Security, err = ResolvedSecurityStatus(ctx)
+	if err != nil {
+		return plan, err
 	}
 	return plan, nil
 }
@@ -503,6 +508,9 @@ func writeInstallBackup(ctx context.Context, reviewed TerminalInstallPlan, files
 	record.Security, err = ResolvedSecurityStatus(ctx)
 	if err != nil {
 		return record, err
+	}
+	if record.Security != reviewed.Security {
+		return record, errors.New("effective DNS security changed during review")
 	}
 	probe, cancel := context.WithTimeout(ctx, 3*time.Second)
 	if verifySystemDNS(probe) == nil {

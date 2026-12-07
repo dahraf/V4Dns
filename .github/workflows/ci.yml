@@ -55,3 +55,34 @@ jobs:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
         run: go build -trimpath ./cmd/v4dns
+
+  package:
+    name: Prepare preview release assets
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    needs: [test, cross-build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.22.x'
+          cache: true
+      - name: Build and verify the release bundle
+        run: |
+          bash scripts/package.sh v0.1.0 dist
+          (cd dist && sha256sum --strict -c SHA256SUMS)
+          version=$(dist/v4dns-linux-amd64 version)
+          printf '%s\n' "$version"
+          grep -Fq 'v0.1.0' <<<"$version"
+          grep -Fq "$(git rev-parse HEAD)" <<<"$version"
+          test "$(find dist -maxdepth 1 -type f | wc -l)" -eq 7
+          bash dist/install.sh --help
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: v4dns-v0.1.0-preview-assets
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7

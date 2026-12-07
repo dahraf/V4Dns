@@ -6,7 +6,19 @@
 
 ## Try the current preview
 
-No public packaged release yet. On a disposable Linux server with Git, Bash, and root or sudo access, download the source in a writable directory. This pins the tested revision and does **not** launch setup.
+[v0.1.0 Preview](https://github.com/dahraf/V4Dns/releases/tag/v0.1.0) is the first public prerelease. The end-to-end tested targets are `amd64` and `arm64`. On a disposable Linux server with Bash, curl and root or sudo access, download the launcher without running it:
+
+```bash
+curl -fsSLo v4dns-install.sh https://github.com/dahraf/V4Dns/releases/download/v0.1.0/install.sh
+```
+
+Open the menu only when you're ready:
+
+```bash
+V4DNS_VERSION=v0.1.0 bash v4dns-install.sh
+```
+
+Use the versioned URL and version variable for this preview. GitHub does not promote it to the latest stable release. Alternatively, download the pinned source on a disposable Linux server with Git:
 
 ```bash
 git clone --branch fix/resolved-apply-safety https://github.com/dahraf/V4Dns.git && git -C V4Dns switch --detach 807775f5d65d29707d7ef09d3888c35d9ff2ec3d
@@ -24,7 +36,7 @@ The launcher builds the local binary and can fetch a checksum-verified temporary
 2. Confirm only if the preview matches what you want. V4Dns saves the backup before writing, reports progress, and shows the before/after state and a live verification result.
 3. Use **DNS status and live test** for a read-only check, or **Backups and restore** to undo the change.
 
-The shorter download command for a packaged binary will be available after a public release. See the [server runbook](docs/server-runbook.md) for the release, upgrade and recovery procedures.
+See the [server runbook](docs/server-runbook.md) for installation, upgrade and recovery.
 
 ## Default DNS and how to change it
 
@@ -89,7 +101,19 @@ Run `go test ./...` and `go vet ./...`. See the [architecture](docs/architecture
 
 ### امتحان نسخهٔ فعلی
 
-هنوز نسخهٔ بسته‌بندی‌شدهٔ عمومی نداریم. روی یک سرور آزمایشی لینوکسی که Git و Bash و دسترسی root یا sudo دارد، این دستور را در یک پوشهٔ قابل‌نوشتن بزن. این مرحله فقط نسخهٔ تست‌شده را دانلود می‌کند و نصب را باز نمی‌کند:
+[v0.1.0 Preview](https://github.com/dahraf/V4Dns/releases/tag/v0.1.0) اولین نسخهٔ آزمایشی عمومی است. مسیر کامل روی `amd64` و `arm64` تست شده. روی سرور آزمایشی لینوکس با Bash، curl و دسترسی root یا sudo، اول فایل نصب را فقط دانلود کن:
+
+```bash
+curl -fsSLo v4dns-install.sh https://github.com/dahraf/V4Dns/releases/download/v0.1.0/install.sh
+```
+
+فقط وقتی خودت آماده‌ای منو را باز کن:
+
+```bash
+V4DNS_VERSION=v0.1.0 bash v4dns-install.sh
+```
+
+برای این پیش‌انتشار، همین لینک و شمارهٔ نسخه را استفاده کن؛ هنوز نسخهٔ پایدار نیست. اگر به‌جای بستهٔ آماده می‌خواهی از کد منبع استفاده کنی، روی سروری که Git دارد نسخهٔ تست‌شده را به این شکل دانلود کن:
 
 ```bash
 git clone --branch fix/resolved-apply-safety https://github.com/dahraf/V4Dns.git && git -C V4Dns switch --detach 807775f5d65d29707d7ef09d3888c35d9ff2ec3d
@@ -107,7 +131,7 @@ bash V4Dns/scripts/setup.sh
 ۲. اگر پیش‌نمایش درست بود، تأیید کن. ابزار قبل از نوشتن بکاپ می‌گیرد، پیشرفت را نشان می‌دهد و در پایان وضعیت قبل و بعد و تست زنده را نمایش می‌دهد.  
 ۳. برای بررسی بدون تغییر از **DNS status and live test** و برای برگشت از **Backups and restore** استفاده کن.
 
-دستور کوتاه دانلود نسخهٔ بسته‌بندی‌شده بعد از انتشار عمومی قابل استفاده است. مراحل انتشار، به‌روزرسانی و بازیابی در [راهنمای سرور](docs/server-runbook.md) آمده‌اند.
+مراحل نصب، به‌روزرسانی و بازیابی در [راهنمای سرور](docs/server-runbook.md) آمده‌اند.
 
 ### پیش‌فرض چیست و چطور عوضش کنم؟
 

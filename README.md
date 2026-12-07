@@ -1,5 +1,7 @@
 # V4Dns
 
+[English](#v4dns) · [فارسی](#fa)
+
 **Safe, repeatable DNS configuration and verification for Linux servers.**
 
 V4Dns is a small Go-based host utility designed to detect the active DNS stack, select a compatible configuration provider, validate resolver reachability, apply changes transactionally, and roll back when verification fails.
@@ -22,7 +24,6 @@ default. IPv6 resolvers are included when reachability checks pass.
 | Ubuntu 24.04 GitHub-hosted VMs, `amd64` and `arm64` | Packaged installer with test assets, terminal menu, authenticated DoT, strict DNSSEC, resolver checks, and rollback |
 | Hetzner Helsinki, Ubuntu 26.04.1 LTS, `amd64` | Earlier guided build with Google and Cloudflare over IPv4 and IPv6, effective DoT and DNSSEC, and terminal restore of provider DNS |
 | Other CPU architectures | Some binaries can be built, but this preview targets the two architectures tested end to end |
-| Cloudflare WARP and other applications that manage DNS | See the resolver ownership notes below. WARP coexistence has no end-to-end verification for this preview |
 
 The first public release is pending. See the [server runbook](docs/server-runbook.md)
 for the current source path and [Linux compatibility](docs/compatibility.md)
@@ -32,13 +33,7 @@ for provider-specific constraints and test details.
 
 Host applications that use the system resolver follow its effective DNS
 configuration. Applications, containers, and VPN clients can choose a
-different resolver, including their own DoH or DNS proxy. For the Cloudflare One Client, Traffic only (`TunnelOnly`) leaves DNS
-resolution with the operating system. Traffic and DNS and DNS only send
-queries through the client's DNS resolver. Cloudflare also documents
-potential IPv6 DNS connectivity issues in Traffic only mode when IPv6 DNS
-server addresses are routed through WARP. See
-[Cloudflare One Client modes](https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/configure/modes/)
-and [known IPv6 DNS limitations](https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/troubleshooting/known-limitations/#ipv6-dns-resolution-in-traffic-only-mode).
+different resolver, including their own DoH or DNS proxy. If [Cloudflare WARP is running in a mode that manages DNS](https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/configure/modes/), queries handled by WARP do not use the system DNS configured by V4Dns.
 
 ## Goals
 
@@ -116,6 +111,19 @@ with strict DoT and DNSSEC and IPv6 when reachable. Use `v4dns status`
 for a read-only check or `--plain` for a text-only confirmation prompt.
 See the [server runbook](docs/server-runbook.md).
 
+### Which DNS servers will be set?
+
+Downloading the launcher does not run it. Running the launcher installs or builds the binary and opens the menu. It does not change DNS. Choose **Install / review DNS configuration** to run the checks and review the exact configuration. Only your approval starts the backup and apply.
+
+| Resolver | IPv4 | IPv6 (Auto includes it only when usable) |
+| --- | --- | --- |
+| Google | `8.8.8.8#dns.google` | `2001:4860:4860::8888#dns.google` |
+| Cloudflare | `1.1.1.1#one.one.one.one` | `2606:4700:4700::1111#one.one.one.one` |
+
+A fresh guided setup on systemd-resolved proposes both providers, with Google listed first in each family. That order is not a permanent primary/backup assignment: systemd-resolved can switch servers in response to failures. Strict DoT and DNSSEC are on by default. In IPv6 Auto mode, a usable IPv6 default route and a successful DNS probe over IPv6 are required; an AAAA answer alone is not enough.
+
+To choose, go to **Advanced settings → Edit resolvers, DoT, DNSSEC and IPv6**. Edit the comma-separated **IPv4 resolvers** and **IPv6 resolvers** lists to keep one provider, reorder both, or set your own resolvers. Keep the matching `#certificate-hostname` on each address when using strict DoT. Return to the main menu and review again. The preview, not the table above, is what you approve.
+
 ### Browser setup over SSH
 
 If the binary is installed, start a temporary browser session with one
@@ -172,9 +180,7 @@ If verification fails, the previous managed settings are restored.
 
 Without `--secure`, the generated drop-in has no DNS-over-TLS or DNSSEC
 settings. Reapplying without the flag removes settings from an earlier
-V4Dns secure apply, leaving other system policy sources in effect. The secure profile does not make changes to Netplan, DHCP,
-Cloud-init or Hiddify. If another manager supplies per-link DNS, V4Dns
-refuses the global apply rather than changing the interface.
+V4Dns secure apply, leaving other system policy sources in effect. The manual secure command does not edit Netplan, Cloud-init or Hiddify, and refuses global apply while per-link DNS is active. The guided terminal flow can review a separate DNS-only networkd drop-in for a supported single default-route link, without editing Netplan. The browser and plain/manual flows do not make that link change.
 
 ### Datacenter-provided or private resolvers
 
@@ -237,7 +243,7 @@ For `systemd-resolved`, `DNS=` configures global DNS servers that are used along
 
 ## Safety boundaries
 
-V4Dns does **not** edit Netplan, Cloud-init, NetworkManager global configuration, `/etc/resolv.conf`, firewall rules, VPN configuration, or Hiddify panel settings. Unsupported or ambiguous resolver ownership results in a refusal to apply changes. Hosts with active per-link DNS need a dedicated network-manager provider or an administrator-reviewed change to the owning network configuration; V4Dns will not silently combine those resolvers with global DNS.
+V4Dns does **not** edit Netplan, Cloud-init, NetworkManager global configuration, `/etc/resolv.conf`, firewall rules, VPN configuration, or Hiddify panel settings. Unsupported or ambiguous resolver ownership results in a refusal to apply changes. On systemd-resolved, the guided terminal is the only setup path that can review a supported networkd per-link override. It refuses ambiguous or conflicting link configurations rather than silently combining them with global DNS.
 
 ## Architecture
 
@@ -269,3 +275,63 @@ See [Architecture](docs/architecture.md), [Safety model](docs/safety-model.md), 
 ## License
 
 No license has been selected yet. Until a license is added, standard copyright restrictions apply; do not assume the repository is open for reuse or redistribution.
+
+---
+
+<a name="fa"></a>
+
+## راهنمای فارسی V4Dns
+
+[English](#v4dns)
+
+**V4Dns ابزار بررسی و تنظیم DNS خودِ سرور لینوکسی است.** تشخیص می‌دهد چه سرویسی DNS را مدیریت می‌کند، دسترسی واقعی به DNSهای پیشنهادی را می‌سنجد و تنظیمات را قبل از تغییر نشان می‌دهد. بعد از تأیید، از تنظیمات قبلی بکاپ می‌گیرد و نتیجهٔ واقعی را بررسی می‌کند. اگر بررسی موفق نشود، تلاش می‌کند تنظیمات قبلی را برگرداند.
+
+### شروع کار
+
+نسخهٔ عمومی هنوز منتشر نشده. برای امتحان روی یک سرور آزمایشی، ابتدا شاخهٔ پیش‌نویس را دانلود کن. دستور دوم را جداگانه، فقط وقتی آماده‌ای منو را باز کنی، اجرا کن:
+
+```bash
+git clone --branch fix/resolved-apply-safety https://github.com/dahraf/V4Dns.git
+bash V4Dns/scripts/setup.sh
+```
+
+این شاخه ممکن است تغییر کند؛ برای تست قابل تکرار از کامیت بررسی‌شده استفاده کن. دستور دوم ابزار را می‌سازد و منو را باز می‌کند، اما DNS را تغییر نمی‌دهد. اگر ابزار از قبل نصب است، برای باز کردن منو `sudo v4dns setup` را بزن. بعد از انتشار، روش نصب بستهٔ آماده هم در [راهنمای سرور](docs/server-runbook.md) در دسترس است.
+
+1. برای تغییر DNSها یا سیاست امنیتی، اول **Advanced settings** را باز کن.
+2. **Install / review DNS configuration** وضعیت فعلی، IPv4 و IPv6، مسیرهای پیش‌فرض، نتیجهٔ تست هر DNS و متن دقیق تغییرات را نشان می‌دهد. گزینهٔ پیش‌فرض خروج بدون اعمال است.
+3. فقط بعد از تأیید تو، ابزار بکاپ را ذخیره می‌کند، تغییر را اعمال می‌کند و مرحله‌های کار را نشان می‌دهد. پایان کار، DNS قبل و بعد، وضعیت امنیتی، مسیر بکاپ و نتیجهٔ تست زنده را می‌بینی.
+4. برای بررسی بدون تغییر از **DNS status and live test** یا `v4dns status` استفاده کن. برای برگشت از **Backups and restore** استفاده کن.
+
+### کدام DNS روی سرور ست می‌شود؟
+
+در تنظیم اولیهٔ منوی `systemd-resolved`، **هر دو سرویس گوگل و کلادفلر** پیشنهاد می‌شوند. گوگل در هر فهرست اول است، ولی این ترتیب به معنی «گوگل همیشه اصلی، کلادفلر همیشه پشتیبان» نیست؛ سیستم می‌تواند در صورت خطا سرور را عوض کند.
+
+| سرویس | IPv4 | IPv6 (در حالت خودکار فقط اگر قابل استفاده باشد) |
+| --- | --- | --- |
+| گوگل | `8.8.8.8#dns.google` | `2001:4860:4860::8888#dns.google` |
+| کلادفلر | `1.1.1.1#one.one.one.one` | `2606:4700:4700::1111#one.one.one.one` |
+
+پیش‌فرض امن، `DNSOverTLS=yes` و `DNSSEC=yes` است. در حالت خودکار IPv6، داشتن مسیر پیش‌فرض و موفق شدن پرس‌وجوی DNS **از طریق IPv6** لازم است. گرفتن پاسخ AAAA به‌تنهایی دسترسی IPv6 را ثابت نمی‌کند. می‌توانی IPv6 را اجباری یا خاموش کنی.
+
+برای انتخاب، برو به **Advanced settings → Edit resolvers, DoT, DNSSEC and IPv6**. در **IPv4 resolvers** و **IPv6 resolvers** می‌توانی فقط گوگل، فقط کلادفلر، هر دو با ترتیب دلخواه یا DNS دیتاسنتر/دلخواه خودت را وارد کنی. نشانی‌ها را با کاما جدا کن. برای DoT سخت‌گیرانه، نام گواهی را با قالب `IP#certificate-hostname` کنار هر نشانی نگه دار. برگرد و دوباره پیش‌نمایش بگیر؛ فهرست نهایی همان چیزی است که قبل از تأیید در پیش‌نمایش می‌بینی.
+
+### سازگاری و محدودهٔ تغییرات
+
+- **systemd-resolved:** ابزار از فایل جداگانهٔ تنظیمات استفاده می‌کند و فایل اصلی را دست نمی‌زند. حالت ترمینال برای بعضی سرورهای `systemd-networkd` با یک رابط پیش‌فرضِ مشخص می‌تواند یک تنظیم DNS جداگانه برای همان رابط هم پیشنهاد کند؛ این مسیر Netplan را ویرایش نمی‌کند. حالت مرورگر یا دستور دستی وقتی DNS روی رابط فعال باشد، تغییر را متوقف می‌کند. در سرور راه‌دور، کنسول دیتاسنتر را در دسترس نگه دار.
+- **NetworkManager:** پشتیبانی محدود به یک اتصال فعال اترنت یا وای‌فای است. تنظیم DNS دریافتی از DHCP سر جایش می‌ماند و ممکن است همچنان مؤثر باشد. برای پیش‌نمایش از `v4dns plan --connection UUID` استفاده کن.
+- **resolvconf/openresolv یا فایل ثابت `resolv.conf`:** ابزار تشخیص می‌دهد، ولی تغییر نمی‌دهد. Netplan، Cloud-init، فایروال، تنظیمات VPN و پنل Hiddify هم خارج از محدوده‌اند.
+- برنامه‌هایی که از DNS سیستم استفاده می‌کنند، این تنظیمات را می‌بینند. اگر [WARP در حالتی باشد که خودش DNS را مدیریت می‌کند](https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/configure/modes/)، درخواست‌هایی که WARP مدیریت می‌کند از DNS تنظیم‌شده توسط V4Dns پیروی نمی‌کنند.
+
+### ابزارهای بررسی و بازیابی
+
+| دستور یا بخش | کاربرد |
+| --- | --- |
+| `v4dns doctor` یا `v4dns doctor --json` | تشخیص مدیر DNS و گزارش وضعیت سرور |
+| `v4dns status` | وضعیت واقعی DNS و تست زنده، بدون تغییر |
+| `v4dns plan --secure` | پیش‌نمایش حالت امن در مسیر دستی |
+| `sudo v4dns apply --secure --yes` | اعمال دستیِ تنظیم امن، فقط بعد از بررسی پیش‌نمایش |
+| `sudo v4dns rollback` | بازیابی آخرین تغییر، با بررسی تداخل با تغییرهای دستی |
+| `v4dns setup --web` | پنل موقت مرورگر از طریق تونل SSH؛ روش اتصال در راهنمای سرور |
+| `v4dns version` | نمایش نسخه و مشخصات ساخت |
+
+مسیر کامل نصب، فعال‌سازی، بررسی و بازیابی در [راهنمای سرور](docs/server-runbook.md) آمده است. [جدول سازگاری](docs/compatibility.md) فرق بین محیط‌های تست‌شده و موارد تأییدنشده را نشان می‌دهد. پیش‌نمایش کامل روی ماشین‌های Ubuntu با معماری amd64 و arm64 آزمایش شده؛ نصب و بازیابی روی Hetzner با یک نسخهٔ پیشین از منوی ترمینال تأیید شده است. این به معنی سازگاری تضمینی با هر دیتاسنتر نیست.

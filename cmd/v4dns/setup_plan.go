@@ -158,6 +158,10 @@ func prepareSetupPlan(ctx context.Context, snapshot system.Snapshot, systemdVers
 }
 
 func buildSetupPlan(ctx context.Context, snapshot system.Snapshot, systemdVersion int, form setupSettings) (setupPlan, error) {
+	return buildSetupPlanWithReport(ctx, snapshot, systemdVersion, form, nil)
+}
+
+func buildSetupPlanWithReport(ctx context.Context, snapshot system.Snapshot, systemdVersion int, form setupSettings, report func(string, string, error)) (setupPlan, error) {
 	var plan setupPlan
 	plan.security = provider.ResolvedSecurity{DNSOverTLS: form.DNSOverTLS, DNSSEC: form.DNSSEC}
 	if !slices.Contains([]string{"yes", "no", "opportunistic"}, form.DNSOverTLS) ||
@@ -183,7 +187,7 @@ func buildSetupPlan(ctx context.Context, snapshot system.Snapshot, systemdVersio
 	if err != nil {
 		return plan, err
 	}
-	selected, useIPv6, err := probeDNSProfile(ctx, snapshot, form.IPv6, p)
+	selected, useIPv6, err := probeDNSProfileWithReport(ctx, snapshot, form.IPv6, p, report)
 	if err != nil {
 		return plan, err
 	}
@@ -196,7 +200,7 @@ func buildSetupPlan(ctx context.Context, snapshot system.Snapshot, systemdVersio
 	} else if len(selected.IPv4) < len(p.IPv4) || len(selected.IPv6) < len(p.IPv6) {
 		plan.notice = noticeFiltered
 	}
-	fallback, err := renderFallback(ctx, snapshot, form, strictTLS, useIPv6)
+	fallback, err := renderFallback(ctx, snapshot, form, strictTLS, useIPv6, report)
 	if err != nil {
 		return plan, err
 	}
@@ -217,7 +221,7 @@ func parseSetupEndpoints(ipv4, ipv6 string, strictTLS bool) (profile.DNSProfile,
 	return profile.Custom(ipv4, ipv6)
 }
 
-func renderFallback(ctx context.Context, snapshot system.Snapshot, form setupSettings, strictTLS, useIPv6 bool) (string, error) {
+func renderFallback(ctx context.Context, snapshot system.Snapshot, form setupSettings, strictTLS, useIPv6 bool, report func(string, string, error)) (string, error) {
 	switch form.Fallback {
 	case "system":
 		if strictTLS {
@@ -236,7 +240,7 @@ func renderFallback(ctx context.Context, snapshot system.Snapshot, form setupSet
 			return "", fmt.Errorf("fallback DNS: %w", err)
 		}
 		before := len(p.IPv4) + len(p.IPv6)
-		p, _, err = probeDNSProfile(ctx, snapshot, "auto", p)
+		p, _, err = probeDNSProfileWithReport(ctx, snapshot, "auto", p, report)
 		if err != nil {
 			return "", fmt.Errorf("fallback DNS: %w", err)
 		}

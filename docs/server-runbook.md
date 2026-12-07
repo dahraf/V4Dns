@@ -5,6 +5,28 @@ The actual resolver stack and network policy determine whether the host
 can use the managed systemd-resolved drop-in. First exercise the procedure
 on a disposable server with provider console access.
 
+## Install a packaged release
+
+Once a release has published its binary assets, run the launcher from a
+writable directory on an interactive server terminal:
+
+```sh
+curl -fsSLo v4dns-install.sh https://github.com/dahraf/V4Dns/releases/latest/download/install.sh && bash v4dns-install.sh
+```
+
+The launcher selects the Linux executable for this CPU and checks its
+SHA-256 against the release manifest over HTTPS before installation. It
+stages the replacement binary beside `/usr/local/bin/v4dns` and renames it
+atomically. Run it again to upgrade to the latest published release, or
+set `V4DNS_VERSION=vX.Y.Z` when invoking a downloaded launcher to select
+a specific version. Upgrading the binary preserves the DNS backup store.
+The DNS review still requires an explicit confirmation.
+
+Maintainers can prepare the assets without publishing a release by running
+`bash scripts/package.sh vX.Y.Z`. Upload all generated binaries,
+`SHA256SUMS`, and `install.sh` together if publishing is approved.
+For a review build before publication, use the source path below.
+
 ## Install from a reviewed commit
 
 On a Linux host with Go 1.22 or newer, build as an unprivileged user. Pin the
@@ -53,7 +75,12 @@ toolchain and verify its SHA-256 checksum when Go is absent or older than
 proxy. The compiler stays in temporary storage and the binary remains in
 the checkout at `bin/v4dns` for future use and rollback.
 
-The menu has three paths:
+The source and packaged launchers open the checks and review directly
+when run without arguments. To return to the menu from an existing
+installation, use `sudo v4dns` from an interactive terminal. For a
+read-only report, run `v4dns status`.
+
+The menu includes:
 
 - **Install / review DNS configuration** checks resolver ownership,
   reachability and policy, then shows the exact proposed drop-ins.
@@ -64,6 +91,21 @@ The menu has three paths:
   administrator changes made after installation.
 - **Advanced settings** changes the DNS servers, DoT, DNSSEC, IPv6 and
   supported resolved.conf options before reviewing the installation.
+- **DNS status and live test** reads the active resolver and runs an
+  uncached lookup.
+
+Before approval, the terminal shows the effective DNS, resolver
+ownership, link addresses, default routes and a baseline lookup.
+Candidate resolvers show their protocol and individual probe outcomes.
+An IPv6 DNS probe uses IPv6 transport. It is separate from looking
+up an AAAA record. With IPv6 set to Auto, candidates without a usable
+default route or a successful DNS probe are omitted. Required IPv6
+blocks the install if it cannot be verified.
+
+After approval, the terminal logs the saved backup path before any DNS
+write, then shows reload and verification progress. The final screen
+compares the old and live DNS and security policy. The Backups menu
+remains available from the main menu for restoration.
 
 Before writing any drop-in, V4Dns saves the previous contents and modes
 of the targeted files, the resolv.conf link and DNS data, effective DNS

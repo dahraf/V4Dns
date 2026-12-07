@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/charmbracelet/x/term"
+
 	"github.com/dahraf/V4Dns/internal/profile"
 	"github.com/dahraf/V4Dns/internal/provider"
 	"github.com/dahraf/V4Dns/internal/system"
@@ -26,6 +28,12 @@ func main() {
 }
 
 func run(args []string) error {
+	if len(args) == 0 && term.IsTerminal(os.Stdin.Fd()) {
+		if os.Geteuid() == 0 && os.Getenv("TERM") != "dumb" && os.Getenv("TERM") != "" {
+			return runSetup(nil)
+		}
+		return runStatus(nil)
+	}
 	if len(args) == 0 || args[0] == "help" || args[0] == "--help" || args[0] == "-h" {
 		printUsage()
 		return nil
@@ -36,6 +44,8 @@ func run(args []string) error {
 		return nil
 	case "doctor":
 		return runDoctor(args[1:])
+	case "status":
+		return runStatus(args[1:])
 	case "plan":
 		return runPlan(args[1:])
 	case "apply":
@@ -441,10 +451,29 @@ func applyNetworkManager(uuid, ipv6Mode string, confirmed bool, snapshot system.
 }
 
 func probeDNSProfile(ctx context.Context, snapshot system.Snapshot, ipv6Mode string, p profile.DNSProfile) (profile.DNSProfile, bool, error) {
-	probe := provider.ReachableResolvers
-	probeType := "DNS"
+	return probeDNSProfileWithReport(ctx, snapshot, ipv6Mode, p, nil)
+}
+
+func probeDNSProfileWithReport(ctx context.Context, snapshot system.Snapshot, ipv6Mode string, p profile.DNSProfile, report func(string, string, error)) (profile.DNSProfile, bool, error) {
+	probeDNS := provider.ProbeDNS
+	probeType := "DNS (UDP/53)"
 	if p.Secure {
-		probe, probeType = provider.ReachableDoTResolvers, "authenticated DNS-over-TLS (TCP/853)"
+		probeDNS, probeType = provider.ProbeDoTEndpoint, "authenticated DNS-over-TLS (TCP/853)"
+	}
+	probe := func(ctx context.Context, addresses []string) []string {
+		var reachable []string
+		for _, address := range addresses {
+			probeCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+			err := probeDNS(probeCtx, address)
+			cancel()
+			if report != nil {
+				report(address, probeType, err)
+			}
+			if err == nil {
+				reachable = append(reachable, address)
+			}
+		}
+		return reachable
 	}
 	if len(p.IPv4) > 0 {
 		p.IPv4 = probe(ctx, p.IPv4)
@@ -463,6 +492,11 @@ func probeDNSProfile(ctx context.Context, snapshot system.Snapshot, ipv6Mode str
 	ipv6Required := ipv6Mode == "on" || len(p.IPv4) == 0
 	if ipv6Mode != "off" && len(p.IPv6) > 0 {
 		if !snapshot.IPv6DefaultRoute {
+			if report != nil {
+				for _, endpoint := range p.IPv6 {
+					report(endpoint, probeType, errors.New("skipped: no usable IPv6 default route"))
+				}
+			}
 			if ipv6Required {
 				return p, false, errors.New("IPv6 is required but no IPv6 default route was detected; refusing to apply")
 			}
@@ -544,7 +578,9 @@ func printUsage() {
 
 Usage:
   v4dns setup [--ipv6 auto|on|off]            Open guided terminal setup
+  v4dns setup --review                        Start with checks and preview
   v4dns setup --web [--port 8765]             Open temporary browser setup over SSH
+  v4dns status                               Show current DNS and test a live query
   v4dns doctor [--json]                       Inspect host and active DNS manager
   v4dns plan [--ipv6 auto|on|off]              Preview the DNS configuration
   v4dns plan --connection UUID                 Inspect a NetworkManager profile

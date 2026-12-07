@@ -13,24 +13,15 @@ import (
 	"time"
 )
 
-// ReachableDoTResolvers uses only authenticated DNS-over-TLS, and never
-// falls back to UDP/53. A successful handshake alone is not enough.
-func ReachableDoTResolvers(ctx context.Context, endpoints []string) []string {
-	var reachable []string
-	for _, endpoint := range endpoints {
-		probeCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
-		ip, name, ok := strings.Cut(endpoint, "#")
-		if ok && net.ParseIP(ip) != nil && name != "" {
-			if err := probeDoT(probeCtx, net.JoinHostPort(ip, "853"), &tls.Config{
-				ServerName: name,
-				MinVersion: tls.VersionTLS12,
-			}); err == nil {
-				reachable = append(reachable, endpoint)
-			}
-		}
-		cancel()
+// ProbeDoTEndpoint verifies the certificate and an actual DNS reply.
+func ProbeDoTEndpoint(ctx context.Context, endpoint string) error {
+	ip, name, ok := strings.Cut(endpoint, "#")
+	if !ok || net.ParseIP(ip) == nil || name == "" {
+		return fmt.Errorf("invalid IP#hostname endpoint %q", endpoint)
 	}
-	return reachable
+	return probeDoT(ctx, net.JoinHostPort(ip, "853"), &tls.Config{
+		ServerName: name, MinVersion: tls.VersionTLS12,
+	})
 }
 
 func probeDoT(ctx context.Context, address string, config *tls.Config) error {

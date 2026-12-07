@@ -7,10 +7,10 @@ image and a custom install of the same distro can use different stacks.
 | Host configuration | Current behavior | Verification |
 | --- | --- | --- |
 | Active systemd-resolved, standard generated symlink, no per-link DNS | Writes its own global drop-in; verifies the effective DNS list and a real lookup; guarded rollback | Ubuntu 24.04 amd64 and arm64 hosted VMs with controlled IPv4 and IPv6-only upstream profiles |
-| Hetzner Cloud Helsinki, stock Ubuntu 26.04.1 amd64 | Refuses global writes while the stock link supplies DNS. With an administrator-reviewed, DNS-only override of the link policy, the managed secure profile works | Live dual-stack DoT and DNSSEC, reboot persistence, rollback, and restoration of provider DNS, IP addresses, and default routes |
-| systemd-resolved with DNS supplied per interface by DHCP, RA or a network manager | Reports per-link DNS and refuses global writes | Native networkd fixture with DHCPv4 and static DNS on Ubuntu 24.04 |
+| Hetzner Cloud Helsinki, stock Ubuntu 26.04.1 amd64 | The terminal review can add a DNS-only override for the stock networkd link and apply the global profile | Live dual-stack DoT and DNSSEC, terminal backup and restore, and restoration of provider DNS; reboot persistence of the managed override remains to be tested |
+| systemd-resolved with multiple or ambiguous per-link DNS sources | Reports the link DNS and blocks automatic changes | Native networkd fixture with DHCPv4 and static DNS on Ubuntu 24.04 |
 | NetworkManager, one active Ethernet or Wi-Fi profile | Requires its UUID and a reachable IPv4 DNS; changes only manual DNS properties and preserves DHCP/DNS priority | Ubuntu 24.04 amd64 hosted VM, Ethernet DHCP fixture with systemd-resolved integration |
-| systemd-networkd, Netplan or Cloud-init owns per-link DNS | Diagnoses the stack; does not rewrite generated network files or reconfigure the link | Persistent provider is not implemented |
+| systemd-networkd owns per-link DNS on one supported default-route link | Terminal setup can add a separate networkd drop-in and verify addresses and default routes after reload | Tested on stock Hetzner Helsinki; generated network files remain intact |
 | resolvconf/openresolv, plain static file, generated container file or ambiguous owner | Diagnostics only; no automatic edits | Read-only and refusal paths covered with fixtures; no writable provider |
 | Non-Linux hosts | Out of scope | — |
 
@@ -31,5 +31,5 @@ See the [hosted resolver tests](https://github.com/dahraf/V4Dns/actions/runs/478
 
 The [Hetzner runner test](https://github.com/dahraf/V4Dns/actions/runs/47838932380)
 used a disposable VPS and a temporary networkd drop-in to suppress both
-DHCPv4 and static per-link DNS for the test. The tool still refuses the
-stock configuration and does not install that override.
+DHCPv4 and static per-link DNS for the test. The later guided installer
+test used V4Dns to create and restore its own networkd override.

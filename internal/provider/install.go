@@ -29,6 +29,29 @@ type TerminalInstallPlan struct {
 	Networkd *NetworkdInstallPlan
 }
 
+// ActiveResolvedDNS returns the effective global and per-link DNS lists.
+func ActiveResolvedDNS(ctx context.Context) ([]string, error) {
+	output, err := resolvedDNSOutput(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var lines []string
+	for _, record := range parseResolvedDNS(output) {
+		servers := strings.Join(record.servers, " ")
+		if servers == "" {
+			servers = "none"
+		}
+		lines = append(lines, record.scope+": "+servers)
+	}
+	return lines, nil
+}
+
+// CheckResolvedLookup queries resolved with its cache disabled.
+func CheckResolvedLookup(ctx context.Context) error {
+	_, err := runResolvectl(ctx, "--cache=no", "--type=A", "query", "isc.org.")
+	return err
+}
+
 type InstallBackup struct {
 	ID      string    `json:"id"`
 	Time    time.Time `json:"time"`
@@ -111,7 +134,7 @@ func normalizedInstallDNS(output string) []string {
 }
 
 // ApplyTerminalInstall is called with the host mutation lock held.
-func ApplyTerminalInstall(ctx context.Context, reviewed TerminalInstallPlan, config string, security ResolvedSecurity) (string, error) {
+func ApplyTerminalInstall(ctx context.Context, reviewed TerminalInstallPlan, config string, security ResolvedSecurity, progress func(string)) (string, error) {
 	if os.Geteuid() != 0 {
 		return "", errors.New("terminal install requires root")
 	}
@@ -147,28 +170,48 @@ func ApplyTerminalInstall(ctx context.Context, reviewed TerminalInstallPlan, con
 		return "", fmt.Errorf("save DNS backup before install: %w", err)
 	}
 	id := record.Backup.ID
+	var log strings.Builder
+	emit := progress
+	progress = func(message string) {
+		fmt.Fprintf(&log, "%s  %s\n", time.Now().UTC().Format(time.RFC3339), message)
+		emit(message)
+	}
+	defer func() {
+		if err := writeAtomic(filepath.Join(installPath(id), "install.log"), []byte(log.String()), 0600); err != nil {
+			emit("Could not save the installation log: " + err.Error())
+		}
+	}()
+	progress("Backup saved: " + InstallBackupPath(id))
 	if err := armInstallRecovery(ctx, id); err != nil {
+		progress("Could not arm DNS recovery: " + err.Error())
 		return id, fmt.Errorf("arm DNS recovery before install: %w", err)
 	}
 	if err := writeInstallJournal(installJournal{Active: journal.Active, Pending: id}); err != nil {
+		progress("Could not record pending DNS installation: " + err.Error())
 		return id, fmt.Errorf("record pending DNS installation: %w", err)
 	}
-	if err := applyInstallFiles(ctx, record, security); err != nil {
+	if err := applyInstallFiles(ctx, record, security, progress); err != nil {
+		progress("Installation check failed: " + err.Error())
+		progress("Restoring the DNS backup…")
 		recovery, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 		defer cancel()
 		if restoreErr := restoreInstall(recovery, record); restoreErr != nil {
+			progress("DNS recovery is pending: " + restoreErr.Error())
 			return id, errors.Join(err, fmt.Errorf("recovery pending; run v4dns rollback: %w", restoreErr))
 		}
+		progress("DNS backup restored and verified.")
 		return id, fmt.Errorf("installation failed and the DNS backup was restored: %w", err)
 	}
 	if err := writeInstallJournal(installJournal{Active: id}); err != nil {
+		progress("DNS verification passed, but the installation journal could not be completed: " + err.Error())
 		return id, fmt.Errorf("could not seal DNS installation; pending recovery will check backup %s: %w", id, err)
 	}
 	disarmInstallRecovery(id)
+	progress("Live DNS verification passed.")
 	return id, nil
 }
 
-func applyInstallFiles(ctx context.Context, record installRecord, security ResolvedSecurity) error {
+func applyInstallFiles(ctx context.Context, record installRecord, security ResolvedSecurity, progress func(string)) error {
 	for _, change := range record.Files {
 		if err := checkInstallChange(change, true); err != nil {
 			return err
@@ -184,8 +227,10 @@ func applyInstallFiles(ctx context.Context, record installRecord, security Resol
 		if err := writeAtomic(change.Path, change.After, 0644); err != nil {
 			return fmt.Errorf("write %s: %w", change.Path, err)
 		}
+		progress("Configuration written: " + change.Path)
 	}
 	if networkd := record.Plan.Networkd; networkd != nil {
+		progress("Reloading systemd-networkd and checking " + networkd.Interface + "…")
 		if _, err := installCommand(ctx, "networkctl", "reload"); err != nil {
 			return err
 		}
@@ -205,12 +250,16 @@ func applyInstallFiles(ctx context.Context, record installRecord, security Resol
 	if err := restartResolved(ctx); err != nil {
 		return err
 	}
+	progress("Checking live DNS and resolver security…")
 	config := record.Files[len(record.Files)-1].After
 	if err := VerifySystemdResolvedPolicy(ctx, string(config), security); err != nil {
 		return err
 	}
 	if networkd := record.Plan.Networkd; networkd != nil {
-		return verifyInstallNetwork(ctx, networkd)
+		if err := verifyInstallNetwork(ctx, networkd); err != nil {
+			return err
+		}
+		progress("Addresses and default routes verified on " + networkd.Interface + ".")
 	}
 	return nil
 }
@@ -550,6 +599,15 @@ func writeInstallJournal(journal installJournal) error {
 }
 
 func installPath(id string) string { return filepath.Join(installDirectory, id) }
+
+func InstallBackupPath(id string) string { return filepath.Join(installPath(id), "backup.json") }
+
+func InstallLog(id string) ([]byte, error) {
+	if !installIDPattern.MatchString(id) {
+		return nil, errors.New("invalid DNS backup ID")
+	}
+	return readResolvedDropIn(filepath.Join(installPath(id), "install.log"))
+}
 
 func readInstallJSON(path string, out any) error {
 	data, err := readResolvedDropIn(path)

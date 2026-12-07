@@ -20,6 +20,7 @@ func runSetup(args []string) error {
 	fs := flag.NewFlagSet("setup", flag.ContinueOnError)
 	web := fs.Bool("web", false, "start a temporary loopback-only browser setup")
 	plain := fs.Bool("plain", false, "use a text-only preview and confirmation prompt")
+	review := fs.Bool("review", false, "start with the server checks and review in the terminal")
 	port := fs.Int("port", 8765, "local port for --web")
 	ipv6 := fs.String("ipv6", "auto", "IPv6 mode: auto, on, or off")
 	v4 := fs.String("dns-v4", "", "comma-separated IPv4 IP#certificate-hostname endpoints")
@@ -43,6 +44,9 @@ func runSetup(args []string) error {
 	if *web && *plain {
 		return errors.New("--web and --plain cannot be combined")
 	}
+	if *review && (*web || *plain) {
+		return errors.New("--review is available in terminal setup")
+	}
 	term := os.Getenv("TERM")
 	if !*web && !*plain && term != "" && term != "dumb" {
 		restoreExisting := true
@@ -51,7 +55,7 @@ func runSetup(args []string) error {
 				restoreExisting = false
 			}
 		})
-		return launchSetupTUI(p, *ipv6, restoreExisting)
+		return launchSetupTUI(p, *ipv6, restoreExisting, *review)
 	}
 	if !*web && !*plain {
 		fmt.Println("Basic terminal detected. Using the text-only setup prompt.")

@@ -29,13 +29,13 @@ V4Dns is a small Go-based host utility designed to detect the active DNS stack, 
 | Authenticated DNS-over-TLS and strict DNSSEC | Opt-in on systemd-resolved via `--secure` |
 | Custom provider/private resolver lists | IPv4 or dual-stack; IPv6-only with systemd-resolved |
 | `systemd-resolved` managed drop-in | Implemented; guarded backup, verification and rollback |
-| systemd-resolved per-link DNS inspection | Implemented; apply is blocked when per-link DNS exists |
+| systemd-resolved per-link DNS | Guided terminal setup supports a single unambiguous default-route link managed by networkd |
 | NetworkManager profile provider | Implemented for exactly one active non-loopback Ethernet/Wi-Fi connection |
 | NetworkManager DHCP DNS policy | Preserved; `ignore-auto-dns` and DNS priority are not modified |
 | NetworkManager profile rollback | Implemented with conflict detection |
 | resolvconf/openresolv provider | Detected; not yet modified |
 | Static `/etc/resolv.conf` provider | Detected; not yet modified |
-| One-line installer and signed release verification | Planned; do not pipe an unverified installer into a root shell |
+| Packaged installer | Selects the Linux binary and verifies its SHA-256 against the release manifest |
 | Temporary browser setup | Loopback-only UI over SSH with one reviewed confirmation |
 
 ## Quick start (source)
@@ -72,13 +72,15 @@ From a reviewed V4Dns source checkout, `bash scripts/setup.sh` builds the
 binary and opens the same setup flow. It can download a checksum-verified,
 temporary Go toolchain when a supported Go installation is absent.
 
-The terminal menu opens on the server. It checks resolver ownership and
-authenticates reachable DoT endpoints, then shows the exact drop-in. Use
-the arrow keys and Enter to keep the default exit selection, edit resolvers,
-open the advanced systemd settings, or explicitly apply the reviewed
-configuration. New setups default to Google and Cloudflare with strict
-DoT and DNSSEC and IPv6 when reachable. Use `--plain` for a text-only
-confirmation prompt. See the [server runbook](docs/server-runbook.md).
+The terminal shows the current DNS and network, the result of each
+resolver probe, and the exact proposed drop-ins. Approval starts
+backup, apply and runtime verification with progress messages. The
+summary compares before and after and offers a live DNS test and
+installation log. The main menu includes backup restoration and
+advanced systemd settings. New setups default to Google and Cloudflare
+with strict DoT and DNSSEC and IPv6 when reachable. Use `v4dns status`
+for a read-only check or `--plain` for a text-only confirmation prompt.
+See the [server runbook](docs/server-runbook.md).
 
 ### Browser setup over SSH
 
@@ -99,8 +101,10 @@ or when you choose to close it. See the [server runbook](docs/server-runbook.md)
 
 ```text
 v4dns setup [--ipv6 auto|on|off]
+v4dns setup --review
 v4dns setup --plain
 v4dns setup --web [--port 8765]
+v4dns status
 v4dns doctor [--json]
 v4dns plan [--ipv6 auto|on|off]
 v4dns plan --connection UUID

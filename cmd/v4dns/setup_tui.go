@@ -18,7 +18,7 @@ import (
 	"github.com/dahraf/V4Dns/internal/system"
 )
 
-func launchSetupTUI(p profile.DNSProfile, ipv6 string, restoreExisting bool) error {
+func launchSetupTUI(p profile.DNSProfile, ipv6 string, restoreExisting, reviewNow bool) error {
 	terminal, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
 	if err != nil {
 		return errors.New("terminal setup needs an interactive TTY with a terminal type; use 'v4dns setup --plain' for a basic prompt")
@@ -27,7 +27,7 @@ func launchSetupTUI(p profile.DNSProfile, ipv6 string, restoreExisting bool) err
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	err = runSetupTUI(ctx, terminal, p, ipv6, restoreExisting)
+	err = runSetupTUI(ctx, terminal, p, ipv6, restoreExisting, reviewNow)
 	if errors.Is(err, huh.ErrUserAborted) || (err != nil && errors.Is(err, huh.ErrTimeout) && ctx.Err() != nil) || errors.Is(err, context.Canceled) {
 		fmt.Fprintln(terminal, "Setup closed.")
 		return nil
@@ -35,7 +35,7 @@ func launchSetupTUI(p profile.DNSProfile, ipv6 string, restoreExisting bool) err
 	return err
 }
 
-func runSetupTUI(ctx context.Context, terminal *os.File, p profile.DNSProfile, ipv6 string, restoreExisting bool) error {
+func runSetupTUI(ctx context.Context, terminal *os.File, p profile.DNSProfile, ipv6 string, restoreExisting, reviewNow bool) error {
 	snapshot, err := system.Detect("/")
 	if err != nil {
 		return err
@@ -54,6 +54,12 @@ func runSetupTUI(ctx context.Context, terminal *os.File, p profile.DNSProfile, i
 		return err
 	}
 	settings := initialSetupSettings(ctx, p, ipv6, restoreExisting)
+	if reviewNow {
+		done, err := installFromTUI(ctx, terminal, snapshot, version, settings)
+		if err != nil || done {
+			return err
+		}
+	}
 	for {
 		action := "install"
 		if err := runTUIForm(ctx, terminal, huh.NewGroup(huh.NewSelect[string]().
@@ -61,6 +67,7 @@ func runSetupTUI(ctx context.Context, terminal *os.File, p profile.DNSProfile, i
 			huh.NewOption("Install / review DNS configuration", "install"),
 			huh.NewOption("Backups and restore", "backups"),
 			huh.NewOption("Advanced settings", "advanced"),
+			huh.NewOption("DNS status and live test", "status"),
 			huh.NewOption("Exit", "exit"),
 		).Value(&action))); err != nil {
 			return err
@@ -79,6 +86,9 @@ func runSetupTUI(ctx context.Context, terminal *os.File, p profile.DNSProfile, i
 			if err := advancedTUI(ctx, terminal, version, &settings); err != nil {
 				return err
 			}
+		case "status":
+			printServerNetwork(ctx, terminal, snapshot)
+			printDNSStatus(terminal, "Effective configuration", readDNSStatus(ctx, snapshot))
 		case "exit":
 			return nil
 		}
@@ -86,13 +96,28 @@ func runSetupTUI(ctx context.Context, terminal *os.File, p profile.DNSProfile, i
 }
 
 func installFromTUI(ctx context.Context, terminal *os.File, snapshot system.Snapshot, version int, settings setupSettings) (bool, error) {
-	fmt.Fprintln(terminal, "Checking resolver ownership, security policy and DNS reachability…")
+	fmt.Fprintln(terminal, "\n1 / Server checks")
+	if version > 0 {
+		fmt.Fprintf(terminal, "  systemd version: %d\n", version)
+	}
+	inspect, stopInspection := context.WithTimeout(ctx, 5*time.Second)
+	printServerNetwork(inspect, terminal, snapshot)
+	before := readDNSStatus(inspect, snapshot)
+	stopInspection()
+	printDNSStatus(terminal, "Before installation", before)
+	fmt.Fprintln(terminal, "\nChecking resolver ownership, security policy and DNS reachability…")
 	preflight, cancel := context.WithTimeout(ctx, 35*time.Second)
 	defer cancel()
 	reviewed, planErr := provider.PlanTerminalInstall(preflight)
 	var plan setupPlan
 	if planErr == nil {
-		plan, planErr = buildSetupPlan(preflight, snapshot, version, settings)
+		plan, planErr = buildSetupPlanWithReport(preflight, snapshot, version, settings, func(address, protocol string, err error) {
+			if err != nil {
+				fmt.Fprintf(terminal, "  %s · %s · %s\n", address, protocol, err)
+			} else {
+				fmt.Fprintf(terminal, "  %s · %s · passed\n", address, protocol)
+			}
+		})
 	}
 	alreadyActive := planErr == nil && reviewed.Networkd == nil && plan.config == reviewed.Current
 	if alreadyActive {
@@ -111,12 +136,17 @@ func installFromTUI(ctx context.Context, terminal *os.File, snapshot system.Snap
 		title = "Setup blocked"
 		description, _, _ = strings.Cut(planErr.Error(), "\n")
 		if errors.Is(planErr, provider.ErrPerLinkDNSActive) {
+			fmt.Fprintln(terminal, "  "+description)
 			description = "An interface already supplies DNS.\nInspect active DNS to see the source."
 		}
 		choices = append(choices, huh.NewOption("Inspect active DNS and exit", "diagnostics"))
 	} else if alreadyActive {
 		title = "DNS configuration is active and verified"
 	} else {
+		fmt.Fprintln(terminal, "\n2 / Review DNS changes")
+		fmt.Fprintf(terminal, "  DoT: %s → %s    DNSSEC: %s → %s\n",
+			before.tls, plan.security.DNSOverTLS, before.dnssec, plan.security.DNSSEC)
+		fmt.Fprintf(terminal, "  Backup location: %s\n", provider.InstallBackupPath("<id>"))
 		fmt.Fprintf(terminal, "\nProposed configuration for %s\n\n%s\n", provider.ResolvedDropIn, plan.config)
 		if plan.notice != "" {
 			fmt.Fprintln(terminal, plan.notice)
@@ -147,10 +177,13 @@ func installFromTUI(ctx context.Context, terminal *os.File, snapshot system.Snap
 		if err != nil {
 			return false, err
 		}
-		defer lock.Close()
+		fmt.Fprintln(terminal, "\n3 / Apply and verify")
 		applyCtx, stop := context.WithTimeout(context.Background(), 55*time.Second)
-		defer stop()
-		id, err := provider.ApplyTerminalInstall(applyCtx, reviewed, plan.config, plan.security)
+		id, err := provider.ApplyTerminalInstall(applyCtx, reviewed, plan.config, plan.security, func(message string) {
+			fmt.Fprintln(terminal, "  "+message)
+		})
+		stop()
+		lock.Close()
 		if err != nil {
 			return false, err
 		}
@@ -159,7 +192,29 @@ func installFromTUI(ctx context.Context, terminal *os.File, snapshot system.Snap
 			executable = "v4dns"
 		}
 		fmt.Fprintf(terminal, "DNS applied and verified. Backup %s. Restore from Backups or run %q rollback.\n", id, executable)
-		return true, nil
+		printDNSStatus(terminal, "Before installation", before)
+		printDNSStatus(terminal, "After installation (live)", readDNSStatus(ctx, snapshot))
+		fmt.Fprintf(terminal, "  Backup: %s\n", provider.InstallBackupPath(id))
+		for {
+			next := "done"
+			err := runTUIForm(ctx, terminal, huh.NewGroup(huh.NewSelect[string]().Title("Installation complete").Options(
+				huh.NewOption("Done", "done"),
+				huh.NewOption("Test live DNS again", "test"),
+				huh.NewOption("View installation log", "log"),
+				huh.NewOption("Back to V4Dns menu", "menu"),
+			).Value(&next)))
+			if err != nil {
+				return next != "menu", err
+			}
+			switch next {
+			case "test":
+				printDNSStatus(terminal, "Effective configuration", readDNSStatus(ctx, snapshot))
+			case "log":
+				printInstallLog(terminal, id)
+			default:
+				return next != "menu", nil
+			}
+		}
 	default:
 		fmt.Fprintln(terminal, "Setup closed. No DNS changes were made.")
 		return true, nil
@@ -196,10 +251,17 @@ func restoreFromTUI(ctx context.Context, terminal *os.File) error {
 		description = "Restore replaces the managed files with the versions recorded in backup " + active.ID + "."
 		choices = append(choices, huh.NewOption("Restore the latest DNS backup", "restore"))
 	}
+	if len(backups) > 0 {
+		choices = append(choices, huh.NewOption("View newest installation log", "log"))
+	}
 	action := "back"
 	if err := runTUIForm(ctx, terminal, huh.NewGroup(huh.NewSelect[string]().
 		Title("V4Dns backups").Description(description).Options(choices...).Value(&action))); err != nil {
 		return err
+	}
+	if action == "log" {
+		printInstallLog(terminal, backups[0].ID)
+		return nil
 	}
 	if action != "restore" || active == nil {
 		return nil
@@ -220,6 +282,16 @@ func restoreFromTUI(ctx context.Context, terminal *os.File) error {
 	}
 	fmt.Fprintf(terminal, "DNS backup %s restored and verified.\n", active.ID)
 	return nil
+}
+
+func printInstallLog(terminal *os.File, id string) {
+	if log, err := provider.InstallLog(id); err == nil {
+		fmt.Fprintf(terminal, "\nInstallation log for %s\n%s\n", id, log)
+	} else if errors.Is(err, os.ErrNotExist) {
+		fmt.Fprintln(terminal, "No installation log was saved for this backup.")
+	} else {
+		fmt.Fprintf(terminal, "Could not read log for %s: %v\n", id, err)
+	}
 }
 
 func advancedTUI(ctx context.Context, terminal *os.File, version int, settings *setupSettings) error {

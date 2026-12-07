@@ -134,6 +134,15 @@ If you manage the host by hand and own its Netplan configuration, keeping the li
 2. **Preview, confirm, then back up.** If the guided terminal finds a supported, unambiguous single default-route link managed by `systemd-networkd`, the preview can include a separate DNS-only networkd drop-in. That drop-in clears link-level DNS and stops taking DNS from DHCP or router advertisements without turning off DHCP or editing the link's addressing or routes. If the link configuration is ambiguous or conflicts, V4Dns refuses to apply. The browser and plain/manual resolved flows do not make that link change.
 3. **Apply and verify.** After approval and backup, V4Dns writes `/etc/systemd/resolved.conf.d/60-v4dns.conf` with the reviewed resolvers and policy. In strict mode it checks the effective DoT and DNSSEC policy, verifies a signed DNS answer and rejection of an invalid signature, and checks that link addresses and default routes have not changed when the networkd override is used. If verification fails, it attempts to restore the previous settings.
 
+**Which files does V4Dns manage?** On the guided systemd-resolved path there are two separate jobs:
+
+| File | When used | What it does |
+| --- | --- | --- |
+| `/etc/systemd/resolved.conf.d/60-v4dns.conf` | On a successful systemd-resolved apply | Sets the approved host DNS servers and, in strict mode, DoT and DNSSEC. |
+| Separate `systemd-networkd` drop-in for the detected link | Only if the guided terminal finds active per-link DNS it can safely override | Stops that link from supplying DNS without changing IP addressing or disabling DHCP. |
+
+If no link is supplying DNS, V4Dns does not need the second file. That can already be true on a manually configured host, even if it still uses DHCP for addresses. Removing static DNS from Netplan alone does not establish this: the decision is based on the active DNS state. These files configure host DNS, not the DNS settings of Hiddify or another application.
+
 ### Browser setup over SSH
 
 If the binary is installed, start a temporary browser session with one
@@ -334,6 +343,15 @@ bash V4Dns/scripts/setup.sh
 1. **اول بررسی:** تشخیص می‌دهد چه سرویسی DNS را مدیریت می‌کند و DNS سراسری، DNS هر رابط، سیاست امنیتی، آدرس‌ها و مسیرهای فعال را می‌خواند. DNSهای پیشنهادی را مستقیم امتحان می‌کند؛ در حالت سخت‌گیرانه، اتصال TLS روی پورت ۸۵۳ و اعتبار گواهی را هم می‌سنجد.
 2. **پیش‌نمایش، تأیید و بکاپ:** اگر فقط یک رابطِ مسیر پیش‌فرضِ مشخص و پشتیبانی‌شده زیر نظر `systemd-networkd` باشد، پیش‌نمایش می‌تواند یک فایل تکمیلیِ مخصوص DNS برای همان رابط داشته باشد. آن فایل DNS ثابتِ رابط را کنار می‌گذارد و جلوی دریافت DNS از DHCP یا اعلان روتر را می‌گیرد، اما خود DHCP را خاموش نمی‌کند و تنظیم IP یا مسیرها را تغییر نمی‌دهد. اگر وضعیت رابط مبهم یا متداخل باشد، ابزار اعمال نمی‌کند. حالت مرورگر و مسیر ساده یا دستی این تغییرِ رابط را انجام نمی‌دهند.
 3. **اعمال و بررسی نتیجه:** بعد از تأیید و بکاپ، DNS و سیاست امنیتی تأییدشده را در `/etc/systemd/resolved.conf.d/60-v4dns.conf` می‌نویسد. در حالت امن، روشن بودن واقعی DoT و DNSSEC، پذیرش پاسخ با امضای معتبر و رد امضای خراب را بررسی می‌کند. اگر فایل تکمیلیِ رابط اعمال شده باشد، آدرس‌ها و مسیرهای پیش‌فرض را هم با قبل مقایسه می‌کند. اگر بررسی شکست بخورد، برای بازیابی تنظیمات قبلی اقدام می‌کند.
+
+**V4Dns کدام فایل‌ها را می‌سازد؟** در مسیر تنظیم `systemd-resolved`، این دو فایل دو کار متفاوت دارند:
+
+| فایل | چه زمانی لازم است؟ | چه کاری انجام می‌دهد؟ |
+| --- | --- | --- |
+| `/etc/systemd/resolved.conf.d/60-v4dns.conf` | هنگام اعمال تنظیمات `systemd-resolved` | DNSهای تأییدشدهٔ سرور و در حالت امن، DoT و DNSSEC را تنظیم می‌کند. |
+| فایل تکمیلی جداگانهٔ `systemd-networkd` برای رابط شناسایی‌شده | فقط اگر رابط هنوز DNS بدهد و ابزار بتواند آن را با اطمینان مدیریت کند | جلوی اعمال DNS آن رابط را می‌گیرد، بدون تغییر تنظیم IP یا خاموش‌کردن DHCP. |
+
+اگر هیچ رابطی DNS ندهد، فایل دوم لازم نیست؛ حتی اگر سرور هنوز برای گرفتن IP از DHCP استفاده کند. صرف حذف DNS ثابت از Netplan این وضعیت را تضمین نمی‌کند. ابزار بر اساس DNS فعال تصمیم می‌گیرد، نه فقط متن فایل Netplan. این تنظیمات برای DNS خودِ سرور است، نه تنظیم DNS پنل Hiddify یا برنامه‌های دیگر.
 
 ### سازگاری و محدودهٔ تغییرات
 

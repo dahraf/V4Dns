@@ -22,15 +22,19 @@ type terminalTestDriver struct {
 
 func (driver *terminalTestDriver) Write(data []byte) (int, error) {
 	n, err := driver.output.Write(data)
-	if len(driver.prompts) > 0 {
+	for len(driver.prompts) > 0 {
 		prompt := driver.prompts[0]
 		match := bytes.Index(driver.output.Bytes()[driver.offset:], []byte(prompt.needle))
-		if match >= 0 {
-			driver.offset += match + len(prompt.needle)
-			driver.prompts = driver.prompts[1:]
-			if _, sendErr := io.WriteString(driver.input, prompt.keys); sendErr != nil {
-				return n, sendErr
-			}
+		if match < 0 {
+			break
+		}
+		driver.offset += match + len(prompt.needle)
+		driver.prompts = driver.prompts[1:]
+		if prompt.keys == "" {
+			continue
+		}
+		if _, sendErr := io.WriteString(driver.input, prompt.keys); sendErr != nil {
+			return n, sendErr
 		}
 	}
 	return n, err
@@ -97,7 +101,8 @@ func verifyTerminalSetupOnVM(t *testing.T, ctx context.Context, binaryPath strin
 	out, sent, err := runSetupStepsOnPTY(ctx, command,
 		terminalPrompt{"Backups and restore", "\x1b[B\r"},
 		terminalPrompt{"Restore the latest DNS backup", "\x1b[B\r"},
-		terminalPrompt{"restored and verified.", "\x1b[B\x1b[B\x1b[B\r"},
+		terminalPrompt{"restored and verified.", ""},
+		terminalPrompt{"Exit", "\x1b[B\x1b[B\x1b[B\r"},
 	)
 	if err != nil || !sent || !strings.Contains(out, journal.Active) {
 		t.Fatalf("restore from Backups failed: %v\n%s", err, out)

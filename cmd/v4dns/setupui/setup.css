@@ -14,7 +14,7 @@
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--canvas); color: var(--text); }
 main { width: min(100% - 32px, 920px); margin: 0 auto; padding: 48px 0 56px; }
-.page-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.page-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 20px; }
 h1 { margin: 3px 0 0; font-size: clamp(1.7rem, 5vw, 2.45rem); line-height: 1.45; }
 h2 { margin: 0 0 14px; font-size: 1.19rem; }
 p { margin: 0; }
@@ -28,13 +28,14 @@ p { margin: 0; }
 fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 18px; }
 label { display: grid; gap: 6px; font-size: .9rem; font-weight: 650; }
-input, select, button { font: inherit; }
-input, select {
+input, textarea, select, button { font: inherit; }
+input, textarea, select {
   min-height: 45px; width: 100%; padding: 9px 10px; border-radius: 7px;
   color: var(--text); border: 1px solid var(--line); background: var(--field);
 }
-input[dir="ltr"], code, pre { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
-input[dir="ltr"] { font-size: .82rem; }
+input[dir="ltr"], textarea[dir="ltr"], code, pre { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+input[dir="ltr"], textarea[dir="ltr"] { font-size: .82rem; }
+textarea { min-height: 65px; resize: vertical; font-weight: 550; }
 .short { max-width: 360px; }
 .hint { margin: 9px 0; }
 details summary { cursor: pointer; font-weight: 650; }
@@ -47,7 +48,7 @@ details summary { cursor: pointer; font-weight: 650; }
 button { min-height: 44px; border-radius: 8px; border: 1px solid transparent; padding: 8px 17px; font-weight: 700; cursor: pointer; }
 button.primary { color: var(--accent-ink); background: var(--accent); }
 button.quiet { color: var(--text); border-color: var(--line); background: transparent; }
-button:disabled, input:disabled, select:disabled { opacity: .58; cursor: default; }
+button:disabled, input:disabled, textarea:disabled, select:disabled { opacity: .58; cursor: default; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .status { margin: 19px 0 14px; color: var(--muted); }
 .status.error, .notice { color: var(--danger); }

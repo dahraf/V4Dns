@@ -9,6 +9,7 @@ const closeButton = document.querySelector("#close");
 const token = location.hash.slice(1);
 let reviewedID = "";
 let version = 0;
+let initialReview = false;
 const names = new Map();
 
 history.replaceState(null, "", location.pathname);
@@ -56,7 +57,7 @@ function adaptEndpointNames() {
       const [address, name] = endpoint.split("#");
       if (name) names.set(address, name);
       return strict && names.has(address) ? address + "#" + names.get(address) : address;
-    }).join(", ");
+    }).join(input.tagName === "TEXTAREA" ? "\n" : ", ");
   }
 }
 
@@ -99,7 +100,9 @@ async function initialize() {
     version = state.systemd;
     document.querySelector("#host").textContent = state.os + " · systemd " + version;
     for (const [key, value] of Object.entries(state.settings)) {
-      if (key !== "advanced") form.elements[key].value = value;
+      if (key === "advanced") continue;
+      const input = form.elements[key];
+      input.value = input.tagName === "TEXTAREA" ? value.split(/[,\s]+/).filter(Boolean).join("\n") : value;
     }
     const options = document.querySelector("#options");
     options.replaceChildren(...state.options.map(createOption));
@@ -110,7 +113,8 @@ async function initialize() {
     updateVisibility();
     form.hidden = false;
     closeButton.disabled = false;
-    stateMessage.hidden = true;
+    initialReview = true;
+    form.requestSubmit();
   } catch (error) {
     message(error.message, "error");
   }
@@ -123,6 +127,8 @@ form.addEventListener("change", event => {
 });
 form.addEventListener("submit", async event => {
   event.preventDefault();
+  const automatic = initialReview;
+  initialReview = false;
   invalidateReview();
   stateMessage.hidden = false;
   const settings = { advanced: {} };
@@ -146,8 +152,10 @@ form.addEventListener("submit", async event => {
     review.hidden = false;
     apply.disabled = false;
     message("بررسی اولیه کامل شد. تنظیم پیشنهادی آمادهٔ تأیید است.", "success");
-    document.querySelector("#review-heading").focus();
-    review.scrollIntoView({ block: "nearest" });
+    if (!automatic) {
+      document.querySelector("#review-heading").focus();
+      review.scrollIntoView({ block: "nearest" });
+    }
   } catch (error) {
     message(error.message, "error");
   } finally {

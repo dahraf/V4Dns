@@ -83,8 +83,9 @@ installed systemd version. Additional listeners accept loopback addresses
 and explicit ports of 1024 or higher. Turning off primary UDP is blocked
 when the host's resolv.conf points to the stub.
 
-Select the intended options, click **Review**, then confirm the exact
-drop-in. Any change to the form invalidates the displayed review. The
+The panel checks the initial profile automatically and shows the exact
+drop-in for confirmation. After editing options, click **Review** again.
+Any change to the form invalidates the displayed review. The
 server also rejects a stale review when the managed file or resolver
 ownership has changed. Applying updates only the V4Dns drop-in. Existing
 per-link DNS on stock Hetzner images still blocks apply until the

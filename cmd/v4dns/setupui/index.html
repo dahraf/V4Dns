@@ -23,12 +23,12 @@
     <form id="settings" hidden>
       <fieldset id="fields">
         <section class="panel" aria-labelledby="resolvers-heading">
-          <h2 id="resolvers-heading">Resolverهای اصلی</h2>
+          <h2 id="resolvers-heading">سرورهای DNS اصلی</h2>
           <div class="grid">
-            <label>IPv4<input name="dns_v4" dir="ltr" spellcheck="false" autocomplete="off"></label>
-            <label>IPv6<input name="dns_v6" dir="ltr" spellcheck="false" autocomplete="off"></label>
+            <label>IPv4<textarea name="dns_v4" dir="ltr" rows="2" spellcheck="false" autocomplete="off"></textarea></label>
+            <label>IPv6<textarea name="dns_v6" dir="ltr" rows="2" spellcheck="false" autocomplete="off"></textarea></label>
           </div>
-          <p class="hint" id="endpoint-help">آدرس‌ها را با کاما جدا کنید. برای DoT سخت‌گیرانه، قالب <code dir="ltr">IP#hostname</code> را وارد کنید.</p>
+          <p class="hint" id="endpoint-help">هر آدرس را در یک خط وارد کنید یا با کاما جدا کنید. برای DoT سخت‌گیرانه، قالب <code dir="ltr">IP#hostname</code> را وارد کنید.</p>
           <label class="short">سیاست IPv6
             <select name="ipv6">
               <option value="auto">خودکار، در صورت دسترسی</option>

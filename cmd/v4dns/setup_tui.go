@@ -74,6 +74,13 @@ func runSetupTUI(ctx context.Context, terminal *os.File, p profile.DNSProfile, i
 		}
 		switch action {
 		case "install":
+			selected, err := selectInstallResolvers(ctx, terminal, &settings)
+			if err != nil {
+				return err
+			}
+			if !selected {
+				continue
+			}
 			done, err := installFromTUI(ctx, terminal, version, settings)
 			if err != nil || done {
 				return err

@@ -84,8 +84,11 @@ proxy. The compiler stays in temporary storage and the binary remains in
 the checkout at `bin/v4dns` for future use and rollback.
 
 The source and packaged launchers open the main menu when run without
-arguments. Choose **Install / review DNS configuration** to start the
-checks. Run `v4dns setup --review` to explicitly start at the review.
+arguments. Choose **Install / review DNS configuration**, then select
+Google, Cloudflare, both, custom DNS, or the current resolver addresses.
+The selection sets the primary resolver addresses. IPv6, security and
+fallback policies stay as configured. Run `v4dns setup --review` to
+review the current selection directly.
 To return to the menu from an existing
 installation, use `sudo v4dns` from an interactive terminal. For a
 read-only report, run `v4dns status`.

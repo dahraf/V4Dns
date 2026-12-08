@@ -26,7 +26,7 @@ bash V4Dns/scripts/setup.sh
 
 The launcher builds the local binary and can fetch a checksum-verified temporary Go toolchain if needed. Running it does **not** change DNS. With an already installed binary, the equivalent is `sudo v4dns setup`.
 
-1. Choose **Install / review DNS configuration** to see current DNS, addresses and default routes, the direct probe for each proposed resolver, and the exact files and changes. You can exit without applying.
+1. Choose **Install / review DNS configuration**, then select Google, Cloudflare, both, or custom resolvers. You can keep the current addresses. The preview shows current DNS, addresses and default routes, the direct probe for each proposed resolver, and the exact files and changes. You can exit without applying.
 2. Confirm only if the preview matches what you want. V4Dns saves the backup before writing, reports progress, and shows the before/after state and a live verification result.
 3. Use **DNS status and live test** for a read-only check, or **Backups and restore** to undo the change.
 
@@ -115,7 +115,7 @@ bash V4Dns/scripts/setup.sh
 
 این دستور ابزار را می‌سازد و اگر لازم باشد نسخهٔ موقت Go را پس از بررسی چک‌سام آماده می‌کند، ولی **DNS را تغییر نمی‌دهد**. اگر ابزار از قبل نصب است، برای باز کردن منو `sudo v4dns setup` را بزن.
 
-۱. **Install / review DNS configuration** را بزن تا DNS فعلی، آدرس‌ها و مسیرهای پیش‌فرض، تست مستقیم تک‌تک DNSهای پیشنهادی و متن دقیق تغییرات را ببینی. می‌توانی بدون اعمال خارج شوی.  
+۱. **Install / review DNS configuration** را بزن و Google، Cloudflare، ترکیب هر دو یا DNS سفارشی را انتخاب کن. می‌توانی آدرس‌های فعلی را هم نگه داری. پیش‌نمایش، DNS فعلی، آدرس‌ها، مسیرهای پیش‌فرض، تست هر DNS پیشنهادی و متن دقیق تغییرات را نشان می‌دهد. می‌توانی بدون اعمال خارج شوی.
 ۲. اگر پیش‌نمایش درست بود، تأیید کن. ابزار قبل از نوشتن بکاپ می‌گیرد، پیشرفت را نشان می‌دهد و در پایان وضعیت قبل و بعد و تست زنده را نمایش می‌دهد.  
 ۳. برای بررسی بدون تغییر از **DNS status and live test** و برای برگشت از **Backups and restore** استفاده کن.
 

@@ -67,6 +67,7 @@ func verifyTerminalSetupOnVM(t *testing.T, ctx context.Context, binaryPath strin
 		t.Helper()
 		prompts := []terminalPrompt{
 			{"Install / review DNS configuration", "\r"},
+			{"Keep current resolver addresses", "\r"},
 			{"Apply the reviewed DNS configuration", keys},
 		}
 		out, sent, err := runSetupStepsOnPTY(ctx, command, append(prompts, result...)...)

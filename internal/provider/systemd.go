@@ -175,7 +175,30 @@ type resolvedFiles struct {
 }
 
 func restartResolved(ctx context.Context) error {
-	return runSystemctl(ctx, "restart", "systemd-resolved")
+	return restartResolvedWithSystemctl(ctx, func(ctx context.Context, args ...string) (string, error) {
+		return installCommand(ctx, "systemctl", args...)
+	})
+}
+
+func restartResolvedWithSystemctl(ctx context.Context, control func(context.Context, ...string) (string, error)) error {
+	const service = "systemd-resolved.service"
+	_, restartErr := control(ctx, "restart", service)
+	if restartErr == nil || ctx.Err() != nil {
+		return restartErr
+	}
+	result, err := control(ctx, "show", "--property=Result", "--value", service)
+	if err != nil || strings.TrimSpace(result) != "start-limit-hit" {
+		return restartErr
+	}
+	// A confirmed apply or rollback can run soon after an earlier one.
+	// Clear this unit's rate limit once, while preserving other failures.
+	if _, err := control(ctx, "reset-failed", service); err != nil {
+		return errors.Join(restartErr, err)
+	}
+	if _, err := control(ctx, "restart", service); err != nil {
+		return errors.Join(restartErr, err)
+	}
+	return nil
 }
 
 func applyResolvedDropIn(ctx context.Context, files resolvedFiles, config string, restart, verify func(context.Context) error) error {

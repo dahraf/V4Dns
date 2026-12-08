@@ -56,7 +56,7 @@ func TestResolvedNativeLinkGuard(t *testing.T) {
 			t.Fatalf("terminal setup did not show %q:\n%s", want, out)
 		}
 	}
-	if strings.Contains(out, "Apply the reviewed DNS configuration") {
+	if strings.Contains(out, "Apply changes") {
 		t.Fatalf("blocked setup exposed apply:\n%s", out)
 	}
 	assertClean()

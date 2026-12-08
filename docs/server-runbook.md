@@ -96,8 +96,11 @@ read-only report, run `v4dns status`.
 The menu includes:
 
 - **Install / review DNS configuration** checks resolver ownership,
-  reachability and policy, then shows the exact proposed drop-ins.
-  **Exit without applying** is selected on the review screen by default.
+  reachability and policy. The review shows current and proposed DNS side
+  by side on wide terminals and in one column on narrow terminals.
+  Press `d` for the exact drop-ins, resolver probes and backup path.
+  Press `Tab` to move between controls and the menu. **Back** is selected
+  by default.
 - **Backups and restore** lists the time, ID and targeted files for each
   install backup. Restore the latest active backup first. You can then
   restore earlier active backups in order. A restore refuses to overwrite

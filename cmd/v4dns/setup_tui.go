@@ -55,7 +55,7 @@ func runSetupTUI(ctx context.Context, terminal *os.File, p profile.DNSProfile, i
 	}
 	settings := initialSetupSettings(ctx, p, ipv6, restoreExisting)
 	if reviewNow {
-		done, err := installFromTUI(ctx, terminal, version, settings)
+		done, err := installFromTUI(ctx, terminal, version, &settings)
 		if err != nil || done {
 			return err
 		}
@@ -81,7 +81,7 @@ func runSetupTUI(ctx context.Context, terminal *os.File, p profile.DNSProfile, i
 			if !selected {
 				continue
 			}
-			done, err := installFromTUI(ctx, terminal, version, settings)
+			done, err := installFromTUI(ctx, terminal, version, &settings)
 			if err != nil || done {
 				return err
 			}
@@ -102,31 +102,36 @@ func runSetupTUI(ctx context.Context, terminal *os.File, p profile.DNSProfile, i
 	}
 }
 
-func installFromTUI(ctx context.Context, terminal *os.File, version int, settings setupSettings) (bool, error) {
+func installFromTUI(ctx context.Context, terminal *os.File, version int, settings *setupSettings) (bool, error) {
 	snapshot, err := system.Detect("/")
 	if err != nil {
 		return false, err
 	}
-	fmt.Fprintln(terminal, "\n1 / Server checks")
+	fmt.Fprintln(terminal, "\nChecking resolver ownership, security policy and DNS reachability…")
+	var details, probes strings.Builder
+	fmt.Fprintln(&details, "Server checks")
 	if version > 0 {
-		fmt.Fprintf(terminal, "  systemd version: %d\n", version)
+		fmt.Fprintf(&details, "  systemd version: %d\n", version)
 	}
 	inspect, stopInspection := context.WithTimeout(ctx, 5*time.Second)
-	printServerNetwork(inspect, terminal, snapshot)
+	printServerNetwork(inspect, &details, snapshot)
 	before := readDNSStatus(inspect, snapshot)
 	stopInspection()
-	printDNSStatus(terminal, "Before installation", before)
-	fmt.Fprintln(terminal, "\nChecking resolver ownership, security policy and DNS reachability…")
+	printDNSStatus(&details, "Before installation", before)
+	fmt.Fprintln(&probes, "Resolver probes")
 	preflight, cancel := context.WithTimeout(ctx, 35*time.Second)
 	defer cancel()
 	reviewed, planErr := provider.PlanTerminalInstall(preflight)
 	var plan setupPlan
+	var passed, checks int
 	if planErr == nil {
-		plan, planErr = buildSetupPlanWithReport(preflight, snapshot, version, settings, func(address, protocol string, err error) {
+		plan, planErr = buildSetupPlanWithReport(preflight, snapshot, version, *settings, func(address, protocol string, err error) {
+			checks++
 			if err != nil {
-				fmt.Fprintf(terminal, "  %s · %s · %s\n", address, protocol, err)
+				fmt.Fprintf(&probes, "  %s · %s · %s\n", address, protocol, err)
 			} else {
-				fmt.Fprintf(terminal, "  %s · %s · passed\n", address, protocol)
+				passed++
+				fmt.Fprintf(&probes, "  %s · %s · passed\n", address, protocol)
 			}
 		})
 	}
@@ -143,6 +148,7 @@ func installFromTUI(ctx context.Context, terminal *os.File, version int, setting
 
 	choices := []huh.Option[string]{huh.NewOption("Exit without applying", "exit"), huh.NewOption("Back to V4Dns menu", "back")}
 	title, description := "Review complete", ""
+	action := "exit"
 	if planErr != nil {
 		title = "Setup blocked"
 		description, _, _ = strings.Cut(planErr.Error(), "\n")
@@ -154,29 +160,56 @@ func installFromTUI(ctx context.Context, terminal *os.File, version int, setting
 	} else if alreadyActive {
 		title = "DNS configuration is active and verified"
 	} else {
-		fmt.Fprintln(terminal, "\n2 / Review DNS changes")
-		fmt.Fprintf(terminal, "  DoT: %s → %s    DNSSEC: %s → %s\n",
-			before.tls, plan.security.DNSOverTLS, before.dnssec, plan.security.DNSSEC)
-		fmt.Fprintf(terminal, "  Backup location: %s\n", provider.InstallBackupPath("<id>"))
-		fmt.Fprintf(terminal, "\nProposed configuration for %s\n\n%s\n", provider.ResolvedDropIn, plan.config)
+		var changes strings.Builder
+		fmt.Fprintf(&changes, "Proposed configuration for %s\n\n%s\n", provider.ResolvedDropIn, plan.config)
+		files := 1
+		var notices []string
 		if plan.notice != "" {
-			fmt.Fprintln(terminal, plan.notice)
+			notices = append(notices, plan.notice)
 		}
 		if link := reviewed.Networkd; link != nil {
-			fmt.Fprintf(terminal, "Networkd DNS-only override for %s at %s\n\n%s\n", link.Interface, link.Target, provider.NetworkdDNSOverride)
-			fmt.Fprintln(terminal, "Reloading networkd may briefly reconfigure this interface. V4Dns checks its addresses and default routes.")
+			files++
+			fmt.Fprintf(&changes, "Networkd DNS-only override for %s at %s\n\n%s\n", link.Interface, link.Target, provider.NetworkdDNSOverride)
+			notices = append(notices, "Reloading networkd may briefly reconfigure "+link.Interface+".")
 		}
-		fmt.Fprintln(terminal, "V4Dns saves the DNS backup before writing, verifies live DNS, and restores the backup on failure.")
-		choices = append(choices, huh.NewOption("Apply the reviewed DNS configuration", "apply"))
+		fmt.Fprintf(&changes, "Backup location: %s\n\n", provider.InstallBackupPath("<id>"))
+		var proposedServers string
+		for _, line := range strings.Split(plan.config, "\n") {
+			if servers, found := strings.CutPrefix(line, "DNS="); found {
+				proposedServers = servers
+				break
+			}
+		}
+		action, err = runReviewDashboard(ctx, terminal, dashboardReview{
+			host:     valueOr(snapshot.OSName, "Linux") + " · " + snapshot.Architecture + " · " + string(snapshot.ResolverManager),
+			current:  before,
+			proposed: dnsStatus{servers: proposedServers, tls: plan.security.DNSOverTLS, dnssec: plan.security.DNSSEC},
+			notice:   strings.Join(notices, "\n"), details: changes.String() + probes.String() + "\n" + details.String(),
+			files: files, passed: passed, checks: checks,
+		})
+		if err != nil {
+			return false, err
+		}
 	}
-	action := "exit"
-	if err := runTUIForm(ctx, terminal, huh.NewGroup(huh.NewSelect[string]().
-		Title(title).Description(description).Options(choices...).Value(&action))); err != nil {
-		return false, err
+	if planErr != nil || alreadyActive {
+		fmt.Fprint(terminal, details.String())
+		fmt.Fprintln(terminal, probes.String())
+		if err := runTUIForm(ctx, terminal, huh.NewGroup(huh.NewSelect[string]().
+			Title(title).Description(description).Options(choices...).Value(&action))); err != nil {
+			return false, err
+		}
 	}
 	switch action {
 	case "back":
 		return false, nil
+	case "status":
+		printServerNetwork(ctx, terminal, snapshot)
+		printDNSStatus(terminal, "Effective configuration", readDNSStatus(ctx, snapshot))
+		return false, nil
+	case "backups":
+		return false, restoreFromTUI(ctx, terminal)
+	case "advanced":
+		return false, advancedTUI(ctx, terminal, version, settings)
 	case "diagnostics":
 		fmt.Fprintf(terminal, "\nSetup blocked: %s\n\n", planErr)
 		return true, runDoctor(nil)

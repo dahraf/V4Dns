@@ -7,9 +7,17 @@ on a disposable server with provider console access.
 
 ## Install a packaged release
 
-Run the versioned preview installer from a writable directory on an
-interactive Linux server terminal. This one command downloads the
-launcher and opens the menu. It does not apply DNS:
+Run this in Bash on an interactive Linux server with curl and root or
+sudo access. The short URL selects preview `v0.1.0`, verifies its
+launcher before execution and opens the menu. DNS changes require
+selecting **Install** and approving the preview.
+
+```bash
+bash <(curl -fsSL https://v4dns.v4hub.store)
+```
+
+For a direct GitHub download of the same version, run the following
+from a writable directory.
 
 ```sh
 curl -fsSLo v4dns-install.sh https://github.com/dahraf/V4Dns/releases/download/v0.1.0/install.sh && V4DNS_VERSION=v0.1.0 bash v4dns-install.sh

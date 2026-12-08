@@ -6,13 +6,13 @@
 
 ## Try the current preview
 
-[v0.1.0 Preview](https://github.com/dahraf/V4Dns/releases/tag/v0.1.0) is the first public prerelease. The end-to-end tested targets are `amd64` and `arm64`. On a disposable Linux server with Bash, curl and root or sudo access, run this one command to download the installer and open the menu. It does not apply DNS:
+[v0.1.0 Preview](https://github.com/dahraf/V4Dns/releases/tag/v0.1.0) is the first public prerelease. The end-to-end tested targets are `amd64` and `arm64`. Run the following in Bash on a disposable Linux server with curl and root or sudo access. It installs V4Dns and opens the menu. DNS changes require selecting **Install** and approving the preview.
 
 ```bash
-curl -fsSLo v4dns-install.sh https://github.com/dahraf/V4Dns/releases/download/v0.1.0/install.sh && V4DNS_VERSION=v0.1.0 bash v4dns-install.sh
+bash <(curl -fsSL https://v4dns.v4hub.store)
 ```
 
-Use the versioned URL and version variable for this preview. GitHub does not promote it to the latest stable release. Alternatively, download the pinned source on a disposable Linux server with Git:
+The short link installs the `v0.1.0` preview. The [server runbook](docs/server-runbook.md#install-a-packaged-release) includes a direct GitHub download. To build from source, download the pinned checkout on a server with Git.
 
 ```bash
 git clone --branch fix/resolved-apply-safety https://github.com/dahraf/V4Dns.git && git -C V4Dns switch --detach 807775f5d65d29707d7ef09d3888c35d9ff2ec3d
@@ -95,13 +95,13 @@ Run `go test ./...` and `go vet ./...`. See the [architecture](docs/architecture
 
 ### امتحان نسخهٔ فعلی
 
-[v0.1.0 Preview](https://github.com/dahraf/V4Dns/releases/tag/v0.1.0) اولین نسخهٔ آزمایشی عمومی است. مسیر کامل روی `amd64` و `arm64` تست شده. روی سرور آزمایشی لینوکس با Bash، curl و دسترسی root یا sudo، این یک خط فایل نصب را دانلود می‌کند و منو را باز می‌کند. تا پیش‌نمایش را تأیید نکنی DNS عوض نمی‌شود:
+[v0.1.0 Preview](https://github.com/dahraf/V4Dns/releases/tag/v0.1.0) اولین نسخهٔ آزمایشی عمومی است. مسیر کامل روی `amd64` و `arm64` تست شده. این دستور را در Bash روی یک سرور آزمایشی لینوکس با curl و دسترسی root یا sudo بزن. V4Dns نصب می‌شود و منو باز می‌شود. DNS فقط بعد از انتخاب **Install** و تأیید پیش‌نمایش تغییر می‌کند.
 
 ```bash
-curl -fsSLo v4dns-install.sh https://github.com/dahraf/V4Dns/releases/download/v0.1.0/install.sh && V4DNS_VERSION=v0.1.0 bash v4dns-install.sh
+bash <(curl -fsSL https://v4dns.v4hub.store)
 ```
 
-برای این پیش‌انتشار، همین لینک و شمارهٔ نسخه را استفاده کن؛ هنوز نسخهٔ پایدار نیست. اگر به‌جای بستهٔ آماده می‌خواهی از کد منبع استفاده کنی، روی سروری که Git دارد نسخهٔ تست‌شده را به این شکل دانلود کن:
+لینک کوتاه نسخهٔ آزمایشی `v0.1.0` را نصب می‌کند. دستور دانلود مستقیم از GitHub در [راهنمای سرور](docs/server-runbook.md#install-a-packaged-release) آمده است. برای ساخت از کد منبع، نسخهٔ مشخص‌شده را روی سروری که Git دارد دانلود کن.
 
 ```bash
 git clone --branch fix/resolved-apply-safety https://github.com/dahraf/V4Dns.git && git -C V4Dns switch --detach 807775f5d65d29707d7ef09d3888c35d9ff2ec3d

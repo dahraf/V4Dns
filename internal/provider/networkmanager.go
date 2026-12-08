@@ -19,10 +19,10 @@ const NetworkManagerStateFile = "/var/lib/v4dns/networkmanager-state.json"
 var connectionUUIDPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$`)
 
 type NMConnection struct {
-	UUID   string
-	Name   string
-	Type   string
-	Device string
+	UUID   string `json:"uuid"`
+	Name   string `json:"name"`
+	Type   string `json:"type"`
+	Device string `json:"device"`
 }
 
 type NMProfile struct {
@@ -205,24 +205,11 @@ func (m *networkManager) apply(ctx context.Context, uuid string, ipv4, ipv6 []st
 	}
 
 	if err := m.modifyDNS(ctx, st.Connection.UUID, st.AppliedIPv4, st.AppliedIPv6, st.ChangedIPv6); err != nil {
-		restoreErr := m.restoreProfile(ctx, st)
-		if restoreErr != nil {
-			return fmt.Errorf("modify NetworkManager profile failed: %v; partial-change recovery failed: %w; rollback state retained at %s", err, restoreErr, m.statePath)
-		}
-		if _, reapplyErr := m.runner.Run(ctx, "device", "reapply", st.Connection.Device); reapplyErr != nil {
-			return fmt.Errorf("modify NetworkManager profile failed: %v; original DNS properties were restored but device reapply failed: %w; rollback state retained at %s", err, reapplyErr, m.statePath)
-		}
-		_ = os.Remove(m.statePath)
-		return fmt.Errorf("modify NetworkManager profile failed; original DNS settings were restored: %w", err)
+		return m.rollbackAfterFailure(ctx, st, fmt.Errorf("modify NetworkManager profile: %w", err))
 	}
 	st.Phase = "applied"
 	if err := m.writeState(st); err != nil {
-		rollbackErr := m.restoreProfile(ctx, st)
-		if rollbackErr != nil {
-			return fmt.Errorf("save rollback state failed: %v; profile restore also failed: %w", err, rollbackErr)
-		}
-		_ = os.Remove(m.statePath)
-		return fmt.Errorf("save rollback state: %w", err)
+		return m.rollbackAfterFailure(ctx, st, fmt.Errorf("save rollback state: %w", err))
 	}
 
 	if _, err := m.runner.Run(ctx, "device", "reapply", st.Connection.Device); err != nil {
@@ -237,14 +224,20 @@ func (m *networkManager) apply(ctx context.Context, uuid string, ipv4, ipv6 []st
 }
 
 func (m *networkManager) rollbackAfterFailure(ctx context.Context, st networkManagerState, cause error) error {
-	if err := m.restoreProfile(ctx, st); err != nil {
-		return fmt.Errorf("%v; automatic profile rollback failed: %w; rollback state retained at %s", cause, err, m.statePath)
+	// The profile may have changed before an apply command or verification
+	// timed out. Restore it using a fresh, bounded context.
+	recoveryCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
+	defer cancel()
+	if err := m.restoreProfile(recoveryCtx, st); err != nil {
+		return errors.Join(cause, fmt.Errorf("automatic profile rollback failed: %w; rollback state retained at %s", err, m.statePath))
 	}
-	if _, err := m.runner.Run(ctx, "device", "reapply", st.Connection.Device); err != nil {
-		return fmt.Errorf("%v; original DNS profile values were restored but device reapply failed: %w; run 'sudo v4dns rollback' after checking NetworkManager", cause, err)
+	if _, err := m.runner.Run(recoveryCtx, "device", "reapply", st.Connection.Device); err != nil {
+		return errors.Join(cause, fmt.Errorf("original DNS profile values were restored but device reapply failed: %w; rollback state retained at %s", err, m.statePath))
 	}
-	_ = os.Remove(m.statePath)
-	return fmt.Errorf("%v; original DNS settings were restored", cause)
+	if err := os.Remove(m.statePath); err != nil && !os.IsNotExist(err) {
+		return errors.Join(cause, fmt.Errorf("original DNS settings were restored but rollback state could not be removed: %w", err))
+	}
+	return fmt.Errorf("%w; original DNS settings were restored", cause)
 }
 
 func (m *networkManager) rollback(ctx context.Context) error {

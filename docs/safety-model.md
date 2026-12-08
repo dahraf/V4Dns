@@ -21,6 +21,7 @@
 - Dedicated systemd drop-in rather than rewriting the main configuration file.
 - NetworkManager changes require an explicit active connection UUID and are limited to one active Ethernet/Wi-Fi profile.
 - NetworkManager changes touch only manual DNS properties; DHCP DNS policy, priorities, search domains, addressing, and routes are preserved.
+- A host-wide lock serializes confirmed applies and rollbacks across providers.
 - Atomic file replacement or native NetworkManager profile mutation with a root-owned backup state.
 - Post-change system resolver lookup.
 - Automatic rollback after restart, reapply, or DNS verification failure where the provider can safely restore state.

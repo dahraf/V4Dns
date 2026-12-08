@@ -11,8 +11,9 @@
 - [x] Backups, verification, automatic/manual rollback
 - [x] Constrained NetworkManager provider for a single active non-loopback Ethernet/Wi-Fi profile
 - [x] NetworkManager state backup and guarded rollback
-- [ ] Add integration verification on clean Ubuntu and Debian VMs
-- [ ] Verify NetworkManager behavior on a disposable VM, including DHCP DNS interaction
+- [x] Verify systemd-resolved apply and rollback on amd64 and arm64 Ubuntu VMs, including an IPv6-only upstream profile
+- [x] Verify NetworkManager with DHCPv4 and systemd-resolved on an Ubuntu VM
+- [ ] Verify writes on Debian and provider images, including an IPv6-only host
 - [ ] Publish first tagged release with checksums and signed provenance
 
 ## Phase 2 — Resolver coverage

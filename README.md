@@ -1,144 +1,169 @@
 # V4Dns
 
-**Safe, repeatable DNS configuration and verification for Linux servers.**
+[English](#v4dns) · [فارسی](#fa)
 
-V4Dns is a small Go-based host utility designed to detect the active DNS stack, select a compatible configuration provider, validate resolver reachability, apply changes transactionally, and roll back when verification fails.
+**Review, apply and verify the operating system's DNS on a Linux server.** V4Dns identifies the active DNS manager, probes the proposed resolvers, previews exact changes, backs up the current settings before applying, and attempts to restore them if verification fails.
 
-> **Development status:** early development. Writable providers are available for `systemd-resolved` and a deliberately constrained NetworkManager mode. `resolvconf/openresolv` and direct `resolv.conf` management are detected but not modified.
+## Try the current preview
 
-## Goals
-
-- One small executable with builds for common CPU architectures (`amd64`, `arm64`, and more where supported by Go).
-- Detect the Linux distribution, architecture, init system, resolver manager, current resolver configuration, and IPv6 default-route state.
-- Keep DNS configuration separate from VPN-panel configuration. V4Dns manages host-level DNS only; it does not configure Hiddify or any other application panel.
-- Prefer native resolver managers over editing generated files.
-- Never overwrite an unmanaged configuration file.
-- Make changes idempotent and transactional, with backups, post-change verification, and guarded rollback.
-- Default to preview-only behavior. Applying changes requires an explicit `--yes` flag.
-- Avoid external runtime dependencies: the CLI is implemented with the Go standard library.
-
-## Current capabilities
-
-| Capability | Current status |
-|---|---|
-| `doctor` host inspection | Implemented |
-| JSON diagnostics | Implemented (`doctor --json`) |
-| DNS plan preview | Implemented for supported providers |
-| Direct IPv4/IPv6 DNS reachability probe | Implemented |
-| `systemd-resolved` managed drop-in | Implemented; guarded backup, verification and rollback |
-| systemd-resolved per-link DNS inspection | Implemented; apply is blocked when per-link DNS exists |
-| NetworkManager profile provider | Implemented for exactly one active non-loopback Ethernet/Wi-Fi connection |
-| NetworkManager DHCP DNS policy | Preserved; `ignore-auto-dns` and DNS priority are not modified |
-| NetworkManager profile rollback | Implemented with conflict detection |
-| resolvconf/openresolv provider | Detected; not yet modified |
-| Static `/etc/resolv.conf` provider | Detected; not yet modified |
-| One-line installer and signed release verification | Planned; do not pipe an unverified installer into a root shell |
-| Local graphical interface | Not planned for the initial release; CLI is the primary interface |
-
-## Quick start (source)
-
-Requirements: Go 1.22 or newer.
+[v0.1.0 Preview](https://github.com/dahraf/V4Dns/releases/tag/v0.1.0) is the first public prerelease. The end-to-end tested targets are `amd64` and `arm64`. Run the following in Bash on a disposable Linux server with curl and root or sudo access. It installs V4Dns and opens the menu. DNS changes require selecting **Install** and approving the preview.
 
 ```bash
-git clone https://github.com/dahraf/V4Dns.git
-cd V4Dns
-go test ./...
-go run ./cmd/v4dns doctor
+bash <(curl -fsSL https://v4dns.v4hub.store)
 ```
 
-Build a local binary:
+The short link installs the `v0.1.0` preview. The [server runbook](docs/server-runbook.md#install-a-packaged-release) includes a direct GitHub download. To build from source, download the pinned checkout on a server with Git.
 
 ```bash
-mkdir -p ./bin
-go build -o ./bin/v4dns ./cmd/v4dns
-./bin/v4dns doctor
+git clone --branch fix/resolved-apply-safety https://github.com/dahraf/V4Dns.git && git -C V4Dns switch --detach 807775f5d65d29707d7ef09d3888c35d9ff2ec3d
 ```
 
-## Commands
-
-```text
-v4dns doctor [--json]
-v4dns plan [--ipv6 auto|on|off]
-v4dns plan --connection UUID
-v4dns apply [--ipv6 auto|on|off]
-v4dns apply --yes [--ipv6 auto|on|off]
-v4dns apply --connection UUID --yes [--ipv6 auto|on|off]
-v4dns rollback
-v4dns version
-```
-
-`apply` is preview-only unless `--yes` is explicitly supplied. The default profile uses Google and Cloudflare DNS. IPv6 resolvers are included only when a direct DNS query succeeds and an IPv6 default route is detected. `--ipv6 off` disables IPv6 resolver entries for systemd-resolved; for NetworkManager it leaves the existing IPv6 DNS property unchanged. `--ipv6 on` requires confirmed IPv6 DNS reachability.
-
-## NetworkManager
-
-The NetworkManager provider is intentionally conservative:
-
-1. Run `v4dns doctor` and copy the active connection UUID.
-2. Inspect the exact profile before applying:
-   ```bash
-   v4dns plan --connection YOUR-CONNECTION-UUID
-   ```
-3. Preview the changes, then explicitly apply:
-   ```bash
-   sudo v4dns apply --connection YOUR-CONNECTION-UUID --yes
-   ```
-4. Restore the previous DNS properties if needed:
-   ```bash
-   sudo v4dns rollback
-   ```
-
-The provider currently refuses to modify a host with multiple active non-loopback NetworkManager connections, a VPN connection, or a connection type other than Ethernet/Wi-Fi. Loopback-only entries are ignored. This avoids silently changing split-DNS or VPN resolver behavior. NetworkManager detection uses `nmcli general` where available, with systemd service detection as a fallback. It updates only the selected profile's `ipv4.dns` and, when IPv6 probes succeed, `ipv6.dns`. It does not change `ignore-auto-dns`, DNS priorities, search domains, addresses, gateways, routes, or the active connection itself.
-
-When `ignore-auto-dns` is false, DNS servers supplied by DHCP may remain active alongside the manually configured resolvers. The tool reports this in the preview; it does not silently disable DHCP-provided DNS. The provider asks NetworkManager to reapply the active device. If reapply or post-change DNS verification fails, it attempts to restore the previous DNS properties. It does not automatically reactivate the connection, because doing so can interrupt remote access.
-
-NetworkManager documents `nmcli connection modify` for profile properties and `nmcli device reapply` for applying changes to an active device. Some settings cannot be reapplied while connected; V4Dns treats a failed reapply as a failure and attempts rollback rather than forcing a reconnect. See the [NetworkManager nmcli reference](https://networkmanager.pages.freedesktop.org/NetworkManager/NetworkManager/nmcli.html) and [connection DNS settings](https://networkmanager.pages.freedesktop.org/NetworkManager/NetworkManager/nm-settings-nmcli.html).
-
-## systemd-resolved
-
-The current `systemd-resolved` provider:
-
-1. Requires root, an active `systemd-resolved` service, and an `/etc/resolv.conf` symlink pointing into `/systemd/resolve/`.
-2. Refuses to run when NetworkManager is active, because per-connection DNS can take precedence over global resolver settings.
-3. Inspects `resolvectl dns` and refuses to apply global DNS while any per-link DNS servers are active or cannot be inspected. This is intentional: systemd-resolved can send queries to global and suitable per-link DNS servers in parallel.
-4. Writes only `/etc/systemd/resolved.conf.d/60-v4dns.conf`.
-5. Refuses to overwrite that path if it exists and is not marked as V4Dns-managed.
-6. Saves a timestamped backup and rollback state under `/var/lib/v4dns/`.
-7. Restarts `systemd-resolved`, verifies a system DNS lookup, and attempts automatic rollback if verification fails.
-8. Checks that the managed file has not changed since V4Dns applied it before manual rollback.
-
-For `systemd-resolved`, `DNS=` configures global DNS servers that are used alongside suitable per-link DNS servers. `FallbackDNS=` is used only when no other DNS server information is known; it is **not** a conventional failover list that is automatically tried whenever a primary server stops responding. See the [official systemd resolved.conf documentation](https://www.freedesktop.org/software/systemd/man/latest/resolved.conf.html).
-
-## Safety boundaries
-
-V4Dns does **not** edit Netplan, Cloud-init, NetworkManager global configuration, `/etc/resolv.conf`, firewall rules, VPN configuration, or Hiddify panel settings. Unsupported or ambiguous resolver ownership results in a refusal to apply changes. Hosts with active per-link DNS need a dedicated network-manager provider or an administrator-reviewed change to the owning network configuration; V4Dns will not silently combine those resolvers with global DNS.
-
-## Architecture
-
-```text
-CLI
- ├─ doctor / plan / apply / rollback
- ├─ Host detection (OS, architecture, init, resolver manager)
- ├─ Policy and DNS profiles
- └─ Providers
-     ├─ systemd-resolved  [supported]
-     ├─ NetworkManager    [constrained support]
-     ├─ resolvconf        [planned]
-     └─ static resolv.conf [planned, explicit opt-in only]
-```
-
-Provider selection is based on the active resolver stack, not only the distribution name. Two servers running the same Linux distribution can use different network managers and resolver configurations.
-
-## Development
+Open the terminal menu when you're ready, with this one command:
 
 ```bash
-gofmt -w ./cmd ./internal
-go test ./...
-go vet ./...
-GOOS=linux GOARCH=arm64 go build ./cmd/v4dns
+bash V4Dns/scripts/setup.sh
 ```
 
-See [Architecture](docs/architecture.md), [Safety model](docs/safety-model.md), and [Roadmap](docs/roadmap.md).
+The launcher builds the local binary and can fetch a checksum-verified temporary Go toolchain if needed. Running it does **not** change DNS. With an already installed binary, the equivalent is `sudo v4dns setup`.
 
-## License
+1. Choose **Install / review DNS configuration** to see current DNS, addresses and default routes, the direct probe for each proposed resolver, and the exact files and changes. You can exit without applying.
+2. Confirm only if the preview matches what you want. V4Dns saves the backup before writing, reports progress, and shows the before/after state and a live verification result.
+3. Use **DNS status and live test** for a read-only check, or **Backups and restore** to undo the change.
 
-No license has been selected yet. Until a license is added, standard copyright restrictions apply; do not assume the repository is open for reuse or redistribution.
+See the [server runbook](docs/server-runbook.md) for installation, upgrade and recovery.
+
+## Default DNS and how to change it
+
+A fresh guided setup on `systemd-resolved` proposes both providers. Google is listed first in each family, not permanently assigned as primary.
+
+| Resolver | IPv4 | IPv6 |
+| --- | --- | --- |
+| Google | `8.8.8.8#dns.google` | `2001:4860:4860::8888#dns.google` |
+| Cloudflare | `1.1.1.1#one.one.one.one` | `2606:4700:4700::1111#one.one.one.one` |
+
+Strict DNS-over-TLS and DNSSEC are on by default. IPv6 Auto requires a usable default route and a successful DNS probe over IPv6; an AAAA answer alone is not enough. You can require IPv6 or turn it off.
+
+In **Advanced settings → Edit resolvers, DoT, DNSSEC and IPv6**, edit the comma-separated **IPv4 resolvers** and **IPv6 resolvers** lists to keep one provider, reorder them, or use your own DNS. With strict DoT, use `IP#certificate-hostname` for each entry. Return to the menu and review again. The preview is the configuration you approve.
+
+## What changes on the server?
+
+Netplan and `systemd-resolved` do different jobs. On a supported Netplan-and-networkd host, DNS supplied by the interface can remain active alongside global DNS. V4Dns checks the effective configuration and manages only its own files:
+
+| File | When used | Purpose |
+| --- | --- | --- |
+| `/etc/systemd/resolved.conf.d/60-v4dns.conf` | On a supported systemd-resolved apply | Configures the approved host DNS list and security policy. |
+| Separate `systemd-networkd` drop-in | Only in the guided terminal, if one supported default-route link is supplying DNS | Suppresses that link's DNS without turning off DHCP or rewriting its IP or route settings. |
+
+If no link supplies DNS, the second file is unnecessary. Deleting static DNS from Netplan does not by itself stop DNS from DHCP or router advertisements. When you administer Netplan manually, keeping the link policy there can be simpler. V4Dns deliberately leaves Netplan and the main `resolved.conf` untouched so it can preview and restore its own changes. If you change the interface or network manager later, review the setup again.
+
+Strict mode checks that the proposed resolvers answer real queries over authenticated TLS on port 853 before applying. After apply, it verifies the effective policy, accepts a signed DNS answer and rejects an invalid signature. When it changes a networkd link's DNS policy, it also compares addresses and default routes before and after reload. Failed verification triggers a restoration attempt.
+
+## Compatibility and operating limits
+
+- **systemd-resolved:** recommended for guided setup. The temporary browser and plain/manual flows do not override active per-link DNS. Ambiguous or conflicting link configurations are not changed.
+- **NetworkManager:** limited to one eligible active Ethernet/Wi-Fi profile; use CLI preview and an explicit connection UUID. DHCP DNS is preserved and may remain active.
+- **resolvconf/openresolv and static resolv.conf:** detected, not modified. V4Dns does not configure firewalls, VPNs or application-level DNS. If [WARP manages DNS in its current mode](https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/configure/modes/), the queries it handles do not use the system DNS configured by V4Dns.
+
+[Resolver integration tests](https://github.com/dahraf/V4Dns/actions/runs/47942117519) passed on Ubuntu amd64/arm64 and with a NetworkManager DHCP fixture. An earlier guided build was installed and restored on a disposable Ubuntu Hetzner VPS. Persistence after reboot of the V4Dns-managed link override is not yet verified there. See the [compatibility matrix](docs/compatibility.md) before applying on an unfamiliar server.
+
+## Other ways to use V4Dns
+
+| Command | Purpose |
+| --- | --- |
+| `v4dns doctor [--json]` | Inspect DNS ownership and host state. |
+| `v4dns status` | Check active DNS and run a read-only live lookup. |
+| `v4dns plan --secure` | Preview secure configuration without applying. |
+| `sudo v4dns apply --secure --yes` | Apply that reviewed profile manually. |
+| `sudo v4dns rollback` | Restore the previous managed configuration, subject to conflict checks. |
+| `v4dns version` | Show build identity. |
+
+The manual CLI also supports private or datacenter resolvers via `--dns-v4` and `--dns-v6`; a custom list does not inject Google or Cloudflare. Secure mode does not fall back to plaintext. See the [runbook](docs/server-runbook.md) for IPv6 options, previews and the temporary browser panel over SSH.
+
+## Development and license
+
+Run `go test ./...` and `go vet ./...`. See the [architecture](docs/architecture.md), [safety model](docs/safety-model.md) and [roadmap](docs/roadmap.md). No license has been selected; do not assume permission to reuse or redistribute.
+
+---
+
+<a name="fa"></a>
+
+## راهنمای فارسی V4Dns
+
+[English](#v4dns)
+
+**V4Dns ابزار بررسی، تنظیم و تست DNS سیستم‌عامل سرور لینوکسی است.** اول مدیر DNS را تشخیص می‌دهد و DNSهای پیشنهادی را امتحان می‌کند. تغییرات دقیق را نشان می‌دهد، پیش از اعمال بکاپ می‌گیرد و اگر تست نهایی موفق نشود، برای بازگرداندن تنظیمات قبلی اقدام می‌کند.
+
+### امتحان نسخهٔ فعلی
+
+[v0.1.0 Preview](https://github.com/dahraf/V4Dns/releases/tag/v0.1.0) اولین نسخهٔ آزمایشی عمومی است. مسیر کامل روی `amd64` و `arm64` تست شده. این دستور را در Bash روی یک سرور آزمایشی لینوکس با curl و دسترسی root یا sudo بزن. V4Dns نصب می‌شود و منو باز می‌شود. DNS فقط بعد از انتخاب **Install** و تأیید پیش‌نمایش تغییر می‌کند.
+
+```bash
+bash <(curl -fsSL https://v4dns.v4hub.store)
+```
+
+لینک کوتاه نسخهٔ آزمایشی `v0.1.0` را نصب می‌کند. دستور دانلود مستقیم از GitHub در [راهنمای سرور](docs/server-runbook.md#install-a-packaged-release) آمده است. برای ساخت از کد منبع، نسخهٔ مشخص‌شده را روی سروری که Git دارد دانلود کن.
+
+```bash
+git clone --branch fix/resolved-apply-safety https://github.com/dahraf/V4Dns.git && git -C V4Dns switch --detach 807775f5d65d29707d7ef09d3888c35d9ff2ec3d
+```
+
+وقتی خودت آماده بودی، با همین یک خط منو را باز کن:
+
+```bash
+bash V4Dns/scripts/setup.sh
+```
+
+این دستور ابزار را می‌سازد و اگر لازم باشد نسخهٔ موقت Go را پس از بررسی چک‌سام آماده می‌کند، ولی **DNS را تغییر نمی‌دهد**. اگر ابزار از قبل نصب است، برای باز کردن منو `sudo v4dns setup` را بزن.
+
+۱. **Install / review DNS configuration** را بزن تا DNS فعلی، آدرس‌ها و مسیرهای پیش‌فرض، تست مستقیم تک‌تک DNSهای پیشنهادی و متن دقیق تغییرات را ببینی. می‌توانی بدون اعمال خارج شوی.  
+۲. اگر پیش‌نمایش درست بود، تأیید کن. ابزار قبل از نوشتن بکاپ می‌گیرد، پیشرفت را نشان می‌دهد و در پایان وضعیت قبل و بعد و تست زنده را نمایش می‌دهد.  
+۳. برای بررسی بدون تغییر از **DNS status and live test** و برای برگشت از **Backups and restore** استفاده کن.
+
+مراحل نصب، به‌روزرسانی و بازیابی در [راهنمای سرور](docs/server-runbook.md) آمده‌اند.
+
+### پیش‌فرض چیست و چطور عوضش کنم؟
+
+در تنظیم تازهٔ `systemd-resolved`، گوگل و کلادفلر هر دو پیشنهاد می‌شوند. گوگل اول فهرست است، نه DNS اصلیِ همیشگی.
+
+| سرویس | IPv4 | IPv6 |
+| --- | --- | --- |
+| گوگل | `8.8.8.8#dns.google` | `2001:4860:4860::8888#dns.google` |
+| کلادفلر | `1.1.1.1#one.one.one.one` | `2606:4700:4700::1111#one.one.one.one` |
+
+پیش‌فرض امن `DNSOverTLS=yes` و `DNSSEC=yes` است. در حالت خودکار IPv6، هم مسیر پیش‌فرض باید قابل استفاده باشد و هم پرس‌وجوی واقعی از طریق IPv6 موفق شود؛ گرفتن پاسخ AAAA به‌تنهایی کافی نیست. می‌توانی IPv6 را اجباری یا خاموش کنی.
+
+از **Advanced settings → Edit resolvers, DoT, DNSSEC and IPv6** فهرست‌های **IPv4 resolvers** و **IPv6 resolvers** را تغییر بده: فقط یکی از دو سرویس، هر دو با ترتیب دلخواه یا DNS خودت. نشانی‌ها را با کاما جدا کن و در DoT سخت‌گیرانه قالب `IP#certificate-hostname` را نگه دار. برگرد و دوباره پیش‌نمایش بگیر؛ همان فهرست نهایی را تأیید می‌کنی.
+
+### روی سرور چه فایل‌هایی تغییر می‌کنند؟
+
+Netplan و `systemd-resolved` کار یکسانی نمی‌کنند. در سرورهای پشتیبانی‌شده‌ای که Netplan و networkd دارند، DNS رابط می‌تواند در کنار DNS سراسری همچنان فعال بماند. V4Dns وضعیت موثر را بررسی می‌کند و فقط فایل‌های خودش را مدیریت می‌کند:
+
+| فایل | چه زمانی؟ | چه کاری؟ |
+| --- | --- | --- |
+| `/etc/systemd/resolved.conf.d/60-v4dns.conf` | هنگام اعمال روی `systemd-resolved` | فهرست DNS و سیاست امنیتیِ تأییدشده را تنظیم می‌کند. |
+| فایل تکمیلی جداگانهٔ `systemd-networkd` | فقط در منوی ترمینال، وقتی یک رابط پشتیبانی‌شده با مسیر پیش‌فرض هنوز DNS می‌دهد | جلوی DNS همان رابط را می‌گیرد، بدون خاموش‌کردن DHCP یا بازنویسی تنظیم IP و مسیرها. |
+
+اگر هیچ رابطی DNS ندهد، فایل دوم لازم نیست. حذف DNS ثابت از Netplan به‌تنهایی جلوی DNS دریافتی از DHCP یا اعلان روتر را نمی‌گیرد. وقتی سرور را دستی اداره می‌کنی و تنظیمات Netplan هم دست خودت است، نگه‌داشتن سیاست DNS رابط در همان فایل ساده‌تر است. V4Dns عمداً Netplan و فایل اصلی `resolved.conf` را دست نمی‌زند تا فقط تغییر خودش را نشان دهد و برگرداند. اگر بعداً رابط یا مدیر شبکه را عوض کردی، تنظیم را دوباره بررسی کن.
+
+در حالت امن، پیش از اعمال از طریق TLS با گواهی معتبر روی پورت ۸۵۳ پرس‌وجوی واقعی انجام می‌دهد. بعد از اعمال، روشن بودن سیاست‌ها، پذیرش پاسخ دارای امضای معتبر و رد امضای خراب را بررسی می‌کند. اگر تنظیم DNS رابط را تغییر داده باشد، آدرس‌ها و مسیرهای پیش‌فرض را هم با قبل مقایسه می‌کند. اگر بررسی شکست بخورد، برای بازیابی تنظیمات قبلی اقدام می‌کند.
+
+### روی چه سرورهایی کار می‌کند؟
+
+- **systemd-resolved:** مسیر پیشنهادی منوی نصب. پنل موقت مرورگر و مسیر ساده یا دستی DNS فعال رابط را تغییر نمی‌دهند. حالت‌های مبهم یا متداخل دست‌نخورده می‌مانند.
+- **NetworkManager:** پشتیبانی محدود به یک اتصال فعال اترنت یا وای‌فای است. با UUID همان اتصال پیش‌نمایش بگیر؛ DNS دریافتی از DHCP ممکن است همچنان فعال باشد.
+- **resolvconf/openresolv و resolv.conf ثابت:** تشخیص داده می‌شوند، اما تغییر نمی‌کنند. ابزار تنظیمات فایروال، VPN یا DNS برنامه‌ها را تغییر نمی‌دهد. اگر [WARP خودش DNS را مدیریت کند](https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/configure/modes/)، درخواست‌هایی که WARP مدیریت می‌کند از DNS سیستم تبعیت نمی‌کنند.
+
+[تست‌های یکپارچه](https://github.com/dahraf/V4Dns/actions/runs/47942117519) روی Ubuntu با amd64 و arm64 و شبکهٔ آزمایشی NetworkManager با DHCP موفق بودند. نصب و بازیابی یک نسخهٔ پیشینِ منو روی VPS آزمایشی هتزنر هم تأیید شده است؛ ماندگاری فایل تکمیلیِ خود V4Dns بعد از ریبوت در همان محیط هنوز تأیید نشده. قبل از اعمال روی سرور ناآشنا، [جدول سازگاری](docs/compatibility.md) را ببین.
+
+### دستورهای بررسی و بازیابی
+
+| دستور | کاربرد |
+| --- | --- |
+| `v4dns doctor` یا `v4dns doctor --json` | تشخیص مدیر DNS و گزارش وضعیت سرور |
+| `v4dns status` | مشاهدهٔ DNS فعال و تست زنده بدون تغییر |
+| `v4dns plan --secure` | پیش‌نمایش تنظیم امن در مسیر دستی |
+| `sudo v4dns apply --secure --yes` | اعمال دستی فقط بعد از بررسی پیش‌نمایش |
+| `sudo v4dns rollback` | برگرداندن تنظیم قبلی با بررسی تداخل |
+| `v4dns version` | نمایش مشخصات ساخت |
+
+برای DNS دیتاسنتر، `--dns-v4` و `--dns-v6` فهرست دلخواه می‌گیرند و DNS عمومی اضافه نمی‌کنند. در حالت امن ابزار به DNS بدون رمز برنمی‌گردد. روش پنل موقت مرورگر از طریق SSH و جزئیات نصب در [راهنمای سرور](docs/server-runbook.md) آمده است. پروژه هنوز مجوز انتشار مجدد یا استفادهٔ مجدد تعیین نکرده است.

@@ -63,7 +63,7 @@ jobs:
           notes=docs/release-notes/$VERSION.md
           test -s "$notes"
           gh release create "$VERSION" --prerelease --latest=false --target "$RELEASE_SHA" \
-            --title "V4Dns $VERSION Preview" --notes-file "$notes" dist/*
+            --title "V4Dns $VERSION" --notes-file "$notes" dist/*
           gh release view "$VERSION" --json url,isPrerelease,assets |
             jq -e '.isPrerelease and
               ([.assets[].name] | sort) == ["SHA256SUMS","install.sh","v4dns-linux-386","v4dns-linux-amd64","v4dns-linux-arm","v4dns-linux-arm64","v4dns-linux-armv6"]'
@@ -142,3 +142,12 @@ jobs:
           test "$(v4dns version)" = "v4dns $VERSION ($RELEASE_SHA)"
           snapshot > after
           diff -u before after
+
+  mark-latest:
+    name: Mark as Latest
+    needs: public-install
+    permissions:
+      contents: write
+    uses: ./.github/workflows/mark-latest.yml
+    with:
+      version: ${{ inputs.version }}

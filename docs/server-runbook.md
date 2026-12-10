@@ -8,16 +8,15 @@ on a disposable server with provider console access.
 ## Install a packaged release
 
 Run this in Bash on an interactive Linux server with curl and root or
-sudo access. The short URL selects preview `v0.2.0`, verifies its
-launcher before execution and opens the menu. DNS changes require
+sudo access. The link downloads the installer of the latest release from
+GitHub over HTTPS and opens the menu. DNS changes require
 selecting **Install** and approving the preview.
 
 ```bash
-bash <(curl -fsSL https://v4dns.v4hub.store)
+bash <(curl -fsSL https://github.com/dahraf/V4Dns/releases/latest/download/install.sh)
 ```
 
-For a direct GitHub download of the same version, run the following
-from a writable directory.
+To pin a specific version, run the following from a writable directory.
 
 ```sh
 curl -fsSLo v4dns-install.sh https://github.com/dahraf/V4Dns/releases/download/v0.2.0/install.sh && V4DNS_VERSION=v0.2.0 bash v4dns-install.sh
@@ -35,8 +34,10 @@ Maintainers can prepare the assets without publishing a release by running
 **Release** workflow from the current `main` commit: it tests, packages,
 creates the tagged prerelease with all binaries, `SHA256SUMS` and
 `install.sh`, then installs it from the public URL on amd64 and arm64 and
-opens and closes the menu without applying DNS. Point the short link at a
-new version only after that check passes.
+opens and closes the menu without applying DNS. Only after that check
+passes does it mark the release as Latest, which moves the one-line install
+link to it. The manual **Mark latest release** workflow does the same for an
+existing release.
 For a review build before publication, use the source path below.
 
 ## Install from a reviewed commit

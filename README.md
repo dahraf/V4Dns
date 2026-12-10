@@ -6,16 +6,16 @@
 
 ## Try the current preview
 
-[v0.1.0 Preview](https://github.com/dahraf/V4Dns/releases/tag/v0.1.0) is the first public prerelease. The end-to-end tested targets are `amd64` and `arm64`. Run the following in Bash on a disposable Linux server with curl and root or sudo access. It installs V4Dns and opens the menu. DNS changes require selecting **Install** and approving the preview.
+[v0.2.0 Preview](https://github.com/dahraf/V4Dns/releases/tag/v0.2.0) is the current public prerelease. It adds the full-screen terminal menu, Google/Cloudflare/custom resolver presets, the responsive review dashboard and a reboot-persistent systemd-networkd override. The end-to-end tested targets are `amd64` and `arm64`. Run the following in Bash on a disposable Linux server with curl and root or sudo access. It installs V4Dns and opens the menu. DNS changes require selecting **Install** and approving the preview.
 
 ```bash
 bash <(curl -fsSL https://v4dns.v4hub.store)
 ```
 
-The short link installs the `v0.1.0` preview. The [server runbook](docs/server-runbook.md#install-a-packaged-release) includes a direct GitHub download. To build from source, download the `v0.1.0` tag on a server with Git.
+The short link installs the `v0.2.0` preview. The [server runbook](docs/server-runbook.md#install-a-packaged-release) includes a direct GitHub download. To build from source, download the `v0.2.0` tag on a server with Git.
 
 ```bash
-git clone --branch v0.1.0 --depth 1 https://github.com/dahraf/V4Dns.git
+git clone --branch v0.2.0 --depth 1 https://github.com/dahraf/V4Dns.git
 ```
 
 Open the terminal menu when you're ready, with this one command:
@@ -104,16 +104,16 @@ Report security problems privately as described in [SECURITY.md](SECURITY.md).
 
 ### امتحان نسخهٔ فعلی
 
-[v0.1.0 Preview](https://github.com/dahraf/V4Dns/releases/tag/v0.1.0) اولین نسخهٔ آزمایشی عمومی است. مسیر کامل روی `amd64` و `arm64` تست شده. این دستور را در Bash روی یک سرور آزمایشی لینوکس با curl و دسترسی root یا sudo بزن. V4Dns نصب می‌شود و منو باز می‌شود. DNS فقط بعد از انتخاب **Install** و تأیید پیش‌نمایش تغییر می‌کند.
+[v0.2.0 Preview](https://github.com/dahraf/V4Dns/releases/tag/v0.2.0) نسخهٔ آزمایشی عمومی فعلی است. منوی تمام‌صفحهٔ ترمینال، انتخاب DNS گوگل، Cloudflare یا دلخواه، داشبورد بررسی تغییرات و تنظیم ماندگار systemd-networkd بعد از ریبوت را اضافه می‌کند. مسیر کامل روی `amd64` و `arm64` تست شده. این دستور را در Bash روی یک سرور آزمایشی لینوکس با curl و دسترسی root یا sudo بزن. V4Dns نصب می‌شود و منو باز می‌شود. DNS فقط بعد از انتخاب **Install** و تأیید پیش‌نمایش تغییر می‌کند.
 
 ```bash
 bash <(curl -fsSL https://v4dns.v4hub.store)
 ```
 
-لینک کوتاه نسخهٔ آزمایشی `v0.1.0` را نصب می‌کند. دستور دانلود مستقیم از GitHub در [راهنمای سرور](docs/server-runbook.md#install-a-packaged-release) آمده است. برای ساخت از کد منبع، تگ `v0.1.0` را روی سروری که Git دارد دانلود کن.
+لینک کوتاه نسخهٔ آزمایشی `v0.2.0` را نصب می‌کند. دستور دانلود مستقیم از GitHub در [راهنمای سرور](docs/server-runbook.md#install-a-packaged-release) آمده است. برای ساخت از کد منبع، تگ `v0.2.0` را روی سروری که Git دارد دانلود کن.
 
 ```bash
-git clone --branch v0.1.0 --depth 1 https://github.com/dahraf/V4Dns.git
+git clone --branch v0.2.0 --depth 1 https://github.com/dahraf/V4Dns.git
 ```
 
 وقتی خودت آماده بودی، با همین یک خط منو را باز کن:

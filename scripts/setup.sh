@@ -29,8 +29,10 @@ go_version=
 if [[ -n $go_binary ]]; then
   go_version=$("$go_binary" version 2>/dev/null || true)
 fi
-if ! [[ $go_version =~ ^go[[:space:]]version[[:space:]]go([0-9]+)\.([0-9]+) ]] ||
-   (( BASH_REMATCH[1] < 1 || (BASH_REMATCH[1] == 1 && BASH_REMATCH[2] < 22) )); then
+# go.mod requires Go 1.24.2 or newer.
+if ! [[ $go_version =~ ^go[[:space:]]version[[:space:]]go([0-9]+)\.([0-9]+)(\.([0-9]+))? ]] ||
+   (( BASH_REMATCH[1] < 1 || (BASH_REMATCH[1] == 1 && (BASH_REMATCH[2] < 24 ||
+      (BASH_REMATCH[2] == 24 && ${BASH_REMATCH[4]:-0} < 2))) )); then
   # The compiler is unpacked in temporary storage and discarded after setup.
   go_release=go1.26.11
   case $(uname -m) in

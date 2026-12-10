@@ -41,7 +41,7 @@ For a review build before publication, use the source path below.
 
 ## Install from a reviewed commit
 
-On a Linux host with Go 1.22 or newer, build as an unprivileged user. Pin the
+On a Linux host with Go 1.24.2 or newer, build as an unprivileged user. Pin the
 checkout to the reviewed commit before running these commands.
 
 ```sh
@@ -83,7 +83,7 @@ bash scripts/setup.sh
 The launcher identifies V4Dns and shows the destination before building
 the binary and opening the terminal menu in the same shell. On amd64, arm64, ARMv6/v7 and 386 Linux it can fetch a pinned Go
 toolchain and verify its SHA-256 checksum when Go is absent or older than
-1.22. The build downloads checksum-pinned Go modules from the Go module
+1.24.2. The build downloads checksum-pinned Go modules from the Go module
 proxy. The compiler stays in temporary storage and the binary remains in
 the checkout at `bin/v4dns` for future use and rollback.
 

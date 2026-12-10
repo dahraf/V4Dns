@@ -119,7 +119,7 @@ func verifyTerminalSetupOnVM(t *testing.T, ctx context.Context, binaryPath strin
 		t.Fatalf("saved installation log is incomplete: %v\n%s", err, log)
 	}
 	out, sent, err = runSetupStepsOnPTY(ctx, command,
-		terminalPrompt{"Backups and restore", "\x1b[B\r"},
+		terminalPrompt{"Backups and restore", "\x1b[B\x1b[B\r"},
 		terminalPrompt{"Restore the latest DNS backup", "\x1b[B\r"},
 		terminalPrompt{"restored and verified.", ""},
 		terminalPrompt{"Exit", "\x1b[B\x1b[B\x1b[B\x1b[B\r"},
@@ -143,7 +143,11 @@ func verifyTerminalSetupOnVM(t *testing.T, ctx context.Context, binaryPath strin
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Remove(override) })
-	out, err = run(terminalPrompt{"Apply changes", "\x1b[C\x1b[C\r"})
+	out, err = run(
+		terminalPrompt{"Apply changes", "\x1b[C\x1b[C\r"},
+		terminalPrompt{"DNS change failed", ""},
+		terminalPrompt{"previous DNS configuration was restored", "\r"},
+	)
 	if err == nil || !strings.Contains(out, "DNS backup was restored") {
 		t.Fatalf("verification failure did not restore backup: %v\n%s", err, out)
 	}

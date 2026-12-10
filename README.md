@@ -30,6 +30,8 @@ The launcher builds the local binary and can fetch a checksum-verified temporary
 2. Confirm only if the preview matches what you want. V4Dns saves the backup before writing, reports progress, and shows the before/after state and a live verification result.
 3. Use **DNS status and live test** for a read-only check, or **Backups and restore** to undo the change.
 
+The menu runs full-screen with a section sidebar on wide terminals and tabs on narrow ones (phone SSH apps included); press Tab on any menu to jump between sections. The home screen shows the current DNS, DoT/DNSSEC, the active backup and what the next install will propose, including Advanced changes; checks and apply steps appear live, a failed apply stays on screen and says whether the previous DNS was restored; and **DNS status and live test** times each resolver over UDP/53 and DoT. When the menu closes, the result and apply log stay in the terminal. `--plain` still gives a basic line prompt.
+
 See the [server runbook](docs/server-runbook.md) for installation, upgrade and recovery.
 
 ## Default DNS and how to change it
@@ -118,6 +120,8 @@ bash V4Dns/scripts/setup.sh
 ۱. **Install / review DNS configuration** را بزن و Google، Cloudflare، ترکیب هر دو یا DNS سفارشی را انتخاب کن. می‌توانی آدرس‌های فعلی را هم نگه داری. پیش‌نمایش، DNS فعلی، آدرس‌ها، مسیرهای پیش‌فرض، تست هر DNS پیشنهادی و متن دقیق تغییرات را نشان می‌دهد. می‌توانی بدون اعمال خارج شوی.
 ۲. اگر پیش‌نمایش درست بود، تأیید کن. ابزار قبل از نوشتن بکاپ می‌گیرد، پیشرفت را نشان می‌دهد و در پایان وضعیت قبل و بعد و تست زنده را نمایش می‌دهد.  
 ۳. برای بررسی بدون تغییر از **DNS status and live test** و برای برگشت از **Backups and restore** استفاده کن.
+
+منو تمام‌صفحه است: در ترمینال پهن فهرست بخش‌ها کنار صفحه است و در ترمینال باریک (مثل اپ SSH موبایل) بالای صفحه. در هر منو با Tab می‌توانی بین بخش‌ها جابه‌جا شوی. صفحهٔ اول DNS فعلی، وضعیت DoT/DNSSEC، بکاپ فعال و تنظیمات نصب بعدی (همراه با تغییرات Advanced) را نشان می‌دهد. مراحل بررسی و اعمال زنده نمایش داده می‌شوند، اگر اعمال شکست بخورد صفحه می‌گوید DNS قبلی برگردانده شد یا نه، و **DNS status and live test** زمان پاسخ هر DNS را روی UDP/53 و DoT اندازه می‌گیرد. بعد از بستن منو، نتیجه و گزارش اعمال در ترمینال می‌ماند. گزینهٔ `--plain` هنوز حالت سادهٔ خط‌به‌خط را می‌دهد.
 
 مراحل نصب، به‌روزرسانی و بازیابی در [راهنمای سرور](docs/server-runbook.md) آمده‌اند.
 

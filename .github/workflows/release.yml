@@ -1,0 +1,144 @@
+name: Release
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to publish, for example v0.2.0
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: v4dns-release
+
+jobs:
+  publish:
+    name: Test, package and publish
+    if: github.repository == 'dahraf/V4Dns' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ inputs.version }}
+      RELEASE_SHA: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.x'
+          cache: true
+      - name: Check the version and that it is new
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ $VERSION =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if gh release view "$VERSION" >/dev/null 2>&1 || git ls-remote --exit-code --tags origin "refs/tags/$VERSION" >/dev/null; then
+            echo "$VERSION already exists; refusing to overwrite it."
+            exit 1
+          fi
+      - name: Test
+        run: |
+          go vet ./...
+          go test -race ./...
+      - name: Package and verify
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/package.sh "$VERSION" dist
+          (cd dist && sha256sum --strict -c SHA256SUMS)
+          test "$(dist/v4dns-linux-amd64 version)" = "v4dns $VERSION ($RELEASE_SHA)"
+          test "$(find dist -maxdepth 1 -type f | wc -l)" -eq 7
+          sha256sum dist/install.sh
+      - name: Create the prerelease
+        shell: bash
+        run: |
+          set -euo pipefail
+          notes=docs/release-notes/$VERSION.md
+          test -s "$notes"
+          gh release create "$VERSION" --prerelease --latest=false --target "$RELEASE_SHA" \
+            --title "V4Dns $VERSION Preview" --notes-file "$notes" dist/*
+          gh release view "$VERSION" --json url,isPrerelease,assets |
+            jq -e '.isPrerelease and
+              ([.assets[].name] | sort) == ["SHA256SUMS","install.sh","v4dns-linux-386","v4dns-linux-amd64","v4dns-linux-arm","v4dns-linux-arm64","v4dns-linux-armv6"]'
+
+  public-install:
+    name: Public install (${{ matrix.arch }})
+    needs: publish
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    env:
+      VERSION: ${{ inputs.version }}
+      RELEASE_SHA: ${{ github.sha }}
+    steps:
+      - name: Download the public installer
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSLo v4dns-install.sh --proto '=https' --proto-redir '=https' \
+            --retry 5 --retry-all-errors --connect-timeout 10 --max-time 120 \
+            "https://github.com/dahraf/V4Dns/releases/download/$VERSION/install.sh"
+          test ! -e /usr/local/bin/v4dns
+          bash -n v4dns-install.sh
+          sha256sum v4dns-install.sh
+      - name: Install, open the menu and exit without applying DNS
+        shell: bash
+        run: |
+          set -euo pipefail
+          snapshot() {
+            sha256sum /etc/resolv.conf
+            if sudo test -e /etc/systemd/resolved.conf.d/60-v4dns.conf; then
+              sudo sha256sum /etc/systemd/resolved.conf.d/60-v4dns.conf
+            fi
+          }
+          snapshot > before
+          python3 - <<'PY'
+          import os
+          import select
+          import subprocess
+          import sys
+          import time
+
+          version = os.environ["VERSION"]
+          with subprocess.Popen(
+              ["script", "-qec", f"stty rows 30 cols 100; V4DNS_VERSION={version} bash v4dns-install.sh", "/dev/null"],
+              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+          ) as process:
+              deadline = time.monotonic() + 180
+              output = bytearray()
+              menu_seen = False
+              try:
+                  while select.select([process.stdout], [], [], max(0, deadline - time.monotonic()))[0]:
+                      chunk = os.read(process.stdout.fileno(), 4096)
+                      if not chunk:
+                          break
+                      output.extend(chunk)
+                      if not menu_seen and b"Install / review DNS configuration" in output and b"Exit" in output:
+                          menu_seen = True
+                          time.sleep(1)
+                          process.stdin.write(b"\x1b[B" * 4 + b"\r")
+                          process.stdin.flush()
+                  if process.wait(timeout=max(0, deadline - time.monotonic())) or not menu_seen:
+                      raise RuntimeError("The installed menu did not open and exit successfully")
+              except Exception:
+                  process.kill()
+                  sys.stderr.buffer.write(output)
+                  raise
+          print("The public package passed verification and its menu opened and exited.")
+          PY
+          test "$(v4dns version)" = "v4dns $VERSION ($RELEASE_SHA)"
+          snapshot > after
+          diff -u before after

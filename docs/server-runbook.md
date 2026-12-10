@@ -8,7 +8,7 @@ on a disposable server with provider console access.
 ## Install a packaged release
 
 Run this in Bash on an interactive Linux server with curl and root or
-sudo access. The short URL selects preview `v0.1.0`, verifies its
+sudo access. The short URL selects preview `v0.2.0`, verifies its
 launcher before execution and opens the menu. DNS changes require
 selecting **Install** and approving the preview.
 
@@ -20,7 +20,7 @@ For a direct GitHub download of the same version, run the following
 from a writable directory.
 
 ```sh
-curl -fsSLo v4dns-install.sh https://github.com/dahraf/V4Dns/releases/download/v0.1.0/install.sh && V4DNS_VERSION=v0.1.0 bash v4dns-install.sh
+curl -fsSLo v4dns-install.sh https://github.com/dahraf/V4Dns/releases/download/v0.2.0/install.sh && V4DNS_VERSION=v0.2.0 bash v4dns-install.sh
 ```
 
 The launcher selects the Linux executable for this CPU and checks its
@@ -31,8 +31,12 @@ atomically. For upgrades, use the matching versioned download URL and
 The DNS review still requires an explicit confirmation.
 
 Maintainers can prepare the assets without publishing a release by running
-`bash scripts/package.sh vX.Y.Z`. Upload all generated binaries,
-`SHA256SUMS`, and `install.sh` together if publishing is approved.
+`bash scripts/package.sh vX.Y.Z`. Releases are published by the manual
+**Release** workflow from the current `main` commit: it tests, packages,
+creates the tagged prerelease with all binaries, `SHA256SUMS` and
+`install.sh`, then installs it from the public URL on amd64 and arm64 and
+opens and closes the menu without applying DNS. Point the short link at a
+new version only after that check passes.
 For a review build before publication, use the source path below.
 
 ## Install from a reviewed commit

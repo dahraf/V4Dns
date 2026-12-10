@@ -38,7 +38,7 @@
 - [x] Choose Google, Cloudflare, both or custom resolvers from the terminal menu ([#2](https://github.com/dahraf/V4Dns/pull/2))
 - [x] Responsive terminal review dashboard ([#3](https://github.com/dahraf/V4Dns/pull/3))
 - [x] Full-screen terminal UI with live progress, resolver latency and backup list
-- [ ] Publish a release that includes the terminal presets and full-screen UI
+- [x] Publish a release that includes the terminal presets and full-screen UI ([v0.2.0 preview](https://github.com/dahraf/V4Dns/releases/tag/v0.2.0), 2026-12-10)
 - [ ] Recovery mode and backup inspection
 
 ## Phase 4 — Optional interface

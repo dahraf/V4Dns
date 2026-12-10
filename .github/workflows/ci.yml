@@ -72,17 +72,17 @@ jobs:
           cache: true
       - name: Build and verify the release bundle
         run: |
-          bash scripts/package.sh v0.1.0 dist
+          bash scripts/package.sh v0.2.0 dist
           (cd dist && sha256sum --strict -c SHA256SUMS)
           version=$(dist/v4dns-linux-amd64 version)
           printf '%s\n' "$version"
-          grep -Fq 'v0.1.0' <<<"$version"
+          grep -Fq 'v0.2.0' <<<"$version"
           grep -Fq "$(git rev-parse HEAD)" <<<"$version"
           test "$(find dist -maxdepth 1 -type f | wc -l)" -eq 7
           bash dist/install.sh --help
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: v4dns-v0.1.0-preview-assets
+          name: v4dns-v0.2.0-preview-assets
           path: dist/
           if-no-files-found: error
           retention-days: 7

@@ -30,7 +30,7 @@
 
 ## Phase 3 — Distribution and operations
 
-- [x] One-line installer that downloads a pinned release and verifies its SHA-256 checksum (`bash <(curl -fsSL https://v4dns.v4hub.store)`)
+- [x] One-line installer that downloads the latest release and verifies its SHA-256 checksums (`bash <(curl -fsSL https://github.com/dahraf/V4Dns/releases/latest/download/install.sh)`)
 - [ ] Verify a release signature in the installer once releases are signed
 - [ ] Upgrade and uninstall commands
 - [ ] Structured logs and machine-readable plan output (`status --json` exists; plan output does not)

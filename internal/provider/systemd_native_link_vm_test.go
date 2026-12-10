@@ -42,6 +42,7 @@ func TestResolvedNativeLinkGuard(t *testing.T) {
 	command := "'" + strings.ReplaceAll(binary, "'", "'\\''") + "' setup --ipv6 off"
 	out, sent, err := runSetupStepsOnPTY(ctx, command,
 		terminalPrompt{"Install / review DNS configuration", "\r"},
+		terminalPrompt{"Keep current resolver addresses", "\r"},
 		terminalPrompt{"Inspect active DNS and exit", "\x1b[B\x1b[B\r"},
 	)
 	if err != nil || !sent {

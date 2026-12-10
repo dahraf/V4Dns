@@ -14,7 +14,7 @@ jobs:
     name: Test and vet
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-go@v5
         with:
           go-version: '1.26.x'
@@ -45,7 +45,7 @@ jobs:
           - { goos: linux, goarch: arm }
           - { goos: linux, goarch: 386 }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-go@v5
         with:
           go-version: '1.26.x'
@@ -62,7 +62,7 @@ jobs:
     needs: [test, cross-build]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false

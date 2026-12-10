@@ -21,7 +21,7 @@
 
 - [x] Detect NetworkManager through nmcli on non-systemd hosts
 - [x] Add a reversible systemd-networkd DNS-only override for one supported default-route link (live-tested on Hetzner Ubuntu 26.04)
-- [ ] Confirm reboot and DHCP-renewal persistence of the networkd override on `main` (validated in [#2](https://github.com/dahraf/V4Dns/pull/2))
+- [x] Confirm reboot and DHCP-renewal persistence of the networkd override ([#2](https://github.com/dahraf/V4Dns/pull/2), live Hetzner test)
 - [ ] Improve resolver-manager ownership detection and systemd-networkd diagnostics
 - [ ] resolvconf/openresolv provider
 - [ ] Explicit static `/etc/resolv.conf` provider with immutable-file checks
@@ -35,8 +35,10 @@
 - [ ] Upgrade and uninstall commands
 - [ ] Structured logs and machine-readable plan output (`status --json` exists; plan output does not)
 - [x] Custom DNS endpoints on the command line (`--dns-v4`, `--dns-v6`)
-- [ ] Choose Google, Cloudflare, both or custom resolvers from the terminal menu ([#2](https://github.com/dahraf/V4Dns/pull/2))
-- [ ] Responsive terminal review dashboard ([#3](https://github.com/dahraf/V4Dns/pull/3))
+- [x] Choose Google, Cloudflare, both or custom resolvers from the terminal menu ([#2](https://github.com/dahraf/V4Dns/pull/2))
+- [x] Responsive terminal review dashboard ([#3](https://github.com/dahraf/V4Dns/pull/3))
+- [x] Full-screen terminal UI with live progress, resolver latency and backup list
+- [ ] Publish a release that includes the terminal presets and full-screen UI
 - [ ] Recovery mode and backup inspection
 
 ## Phase 4 — Optional interface

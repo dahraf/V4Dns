@@ -49,12 +49,8 @@ type reviewDashboard struct {
 
 func runReviewDashboard(ctx context.Context, tty *os.File, review dashboardReview) (string, error) {
 	model := newReviewDashboard(review)
-	result, err := tea.NewProgram(model, tea.WithInput(tty), tea.WithOutput(tty), tea.WithContext(ctx)).
-		Run()
+	result, err := runFrameProgram(ctx, tty, model)
 	if err != nil {
-		if ctx.Err() != nil {
-			return "", ctx.Err()
-		}
 		return "", err
 	}
 	return result.(reviewDashboard).result, nil
@@ -66,7 +62,7 @@ func newReviewDashboard(review dashboardReview) reviewDashboard {
 	return m
 }
 
-func (m reviewDashboard) Init() tea.Cmd { return nil }
+func (m reviewDashboard) Init() tea.Cmd { return tea.ClearScreen }
 
 func (m reviewDashboard) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := message.(type) {
@@ -147,7 +143,7 @@ func (m reviewDashboard) View() string {
 	for i, item := range dashboardPages {
 		line := dashboardItem(item, m.page == i && m.sidebar)
 		if i == 0 && !m.sidebar {
-			line = dashboardAccent.Render("  " + item)
+			line = dashboardAccent.Render("▸ " + item)
 		}
 		nav = append(nav, line)
 	}
@@ -169,6 +165,7 @@ func (m reviewDashboard) View() string {
 	}
 
 	header := dashboardAccent.Render("V4Dns") + dashboardMuted.Render("  ·  "+m.review.host)
+	body += strings.Repeat("\n", max(0, m.height-5-strings.Count(body, "\n")))
 	lines := strings.Split(header+"\n\n"+body+"\n\n"+dashboardMuted.Render(hint+"  q: exit"), "\n")
 	for i, line := range lines {
 		lines[i] = ansi.Truncate(line, m.width, "…")

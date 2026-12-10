@@ -23,7 +23,7 @@ func selectInstallResolvers(ctx context.Context, terminal *os.File, settings *se
 	choice := currentResolverPreset(*settings)
 	err := runTUIForm(ctx, terminal, huh.NewGroup(huh.NewSelect[string]().
 		Title("Choose DNS resolvers").
-		Description("Choose upstreams. IPv6, security and fallback policies are kept.").
+		Description(wrapDescription("Choose upstreams. IPv6, security and fallback policies are kept.")).
 		Options(
 			huh.NewOption("Google + Cloudflare", resolverMixed),
 			huh.NewOption("Google", resolverGoogle),

@@ -63,12 +63,11 @@ func runSetupStepsOnPTY(ctx context.Context, command string, prompts ...terminal
 func verifyTerminalSetupOnVM(t *testing.T, ctx context.Context, binaryPath string) {
 	t.Helper()
 	command := "'" + strings.ReplaceAll(binaryPath, "'", "'\\''") + "' setup --ipv6 off --dns-v4 '127.0.0.2#dns.fixture.test'"
-	run := func(keys string, result ...terminalPrompt) (string, error) {
+	run := func(result ...terminalPrompt) (string, error) {
 		t.Helper()
 		prompts := []terminalPrompt{
 			{"Install / review DNS configuration", "\r"},
 			{"Keep current resolver addresses", "\r"},
-			{"Apply the reviewed DNS configuration", keys},
 		}
 		out, sent, err := runSetupStepsOnPTY(ctx, command, append(prompts, result...)...)
 		if !sent {
@@ -76,16 +75,25 @@ func verifyTerminalSetupOnVM(t *testing.T, ctx context.Context, binaryPath strin
 		}
 		return out, err
 	}
-	out, sent, err := runSetupOnPTY(ctx, command+" --review", "Apply the reviewed DNS configuration", "\r")
-	if err != nil || !sent || !strings.Contains(out, "Setup closed") || !strings.Contains(out, "DNSSEC=yes") {
-		t.Fatalf("default option did not close the reviewed TUI: %v\n%s", err, out)
+	out, sent, err := runSetupStepsOnPTY(ctx, command+" --review",
+		terminalPrompt{"Apply changes", "\r"},
+		terminalPrompt{"DNS status and live test", "\x1b[B\x1b[B\x1b[B\x1b[B\r"},
+	)
+	if err != nil || !sent || !strings.Contains(out, "V4Dns menu") {
+		t.Fatalf("default review action did not return to the menu: %v\n%s", err, out)
 	}
 	for _, path := range []string{ResolvedDropIn, installJournalPath} {
 		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("TUI exit unexpectedly wrote %s: %v", path, err)
 		}
 	}
-	out, err = run("\x1b[B\x1b[B\r", terminalPrompt{"Installation complete", "\r"})
+	out, err = run(
+		terminalPrompt{"Apply changes", "d"},
+		terminalPrompt{"Proposed configuration for", ""},
+		terminalPrompt{"TCP/853) · passed", "d"},
+		terminalPrompt{"Apply changes", "\x1b[C\x1b[C\r"},
+		terminalPrompt{"Installation complete", "\r"},
+	)
 	if err != nil || !strings.Contains(out, "After installation (live)") {
 		t.Fatalf("selecting apply did not complete the reviewed TUI: %v\n%s", err, out)
 	}
@@ -135,7 +143,7 @@ func verifyTerminalSetupOnVM(t *testing.T, ctx context.Context, binaryPath strin
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Remove(override) })
-	out, err = run("\x1b[B\x1b[B\r")
+	out, err = run(terminalPrompt{"Apply changes", "\x1b[C\x1b[C\r"})
 	if err == nil || !strings.Contains(out, "DNS backup was restored") {
 		t.Fatalf("verification failure did not restore backup: %v\n%s", err, out)
 	}

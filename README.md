@@ -83,6 +83,13 @@ The manual CLI also supports private or datacenter resolvers via `--dns-v4` and 
 
 Run `go test ./...` and `go vet ./...`. See the [architecture](docs/architecture.md), [safety model](docs/safety-model.md) and [roadmap](docs/roadmap.md). No license has been selected; do not assume permission to reuse or redistribute.
 
+Report security problems privately as described in [SECURITY.md](SECURITY.md).
+
+### Contributors
+
+- [Farhad](https://github.com/dahraf), maintainer
+- [Claude](https://claude.com/claude-code) (Anthropic), AI pair programmer: resolver presets, the full-screen terminal interface, tests and documentation. Commits are marked `Co-Authored-By: Claude`.
+
 ---
 
 <a name="fa"></a>
@@ -166,4 +173,4 @@ Netplan و `systemd-resolved` کار یکسانی نمی‌کنند. در سرو
 | `sudo v4dns rollback` | برگرداندن تنظیم قبلی با بررسی تداخل |
 | `v4dns version` | نمایش مشخصات ساخت |
 
-برای DNS دیتاسنتر، `--dns-v4` و `--dns-v6` فهرست دلخواه می‌گیرند و DNS عمومی اضافه نمی‌کنند. در حالت امن ابزار به DNS بدون رمز برنمی‌گردد. روش پنل موقت مرورگر از طریق SSH و جزئیات نصب در [راهنمای سرور](docs/server-runbook.md) آمده است. پروژه هنوز مجوز انتشار مجدد یا استفادهٔ مجدد تعیین نکرده است.
+برای DNS دیتاسنتر، `--dns-v4` و `--dns-v6` فهرست دلخواه می‌گیرند و DNS عمومی اضافه نمی‌کنند. در حالت امن ابزار به DNS بدون رمز برنمی‌گردد. روش پنل موقت مرورگر از طریق SSH و جزئیات نصب در [راهنمای سرور](docs/server-runbook.md) آمده است. پروژه هنوز مجوز انتشار مجدد یا استفادهٔ مجدد تعیین نکرده است. مشکلات امنیتی را طبق [SECURITY.md](SECURITY.md) به‌صورت خصوصی گزارش کن. مشارکت‌کنندگان: Farhad (نگهدارنده) و Claude از Anthropic (دستیار برنامه‌نویسی هوش مصنوعی).

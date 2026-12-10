@@ -14,12 +14,14 @@
 - [x] Verify systemd-resolved apply and rollback on amd64 and arm64 Ubuntu VMs, including an IPv6-only upstream profile
 - [x] Verify NetworkManager with DHCPv4 and systemd-resolved on an Ubuntu VM
 - [ ] Verify writes on Debian and provider images, including an IPv6-only host
-- [ ] Publish first tagged release with checksums and signed provenance
+- [x] Publish first tagged release with SHA-256 checksums ([v0.1.0 preview](https://github.com/dahraf/V4Dns/releases/tag/v0.1.0), 2026-12-07)
+- [ ] Add signed build provenance to releases
 
 ## Phase 2 — Resolver coverage
 
 - [x] Detect NetworkManager through nmcli on non-systemd hosts
-- [ ] Add systemd-networkd per-link DNS provider with persistent, reversible configuration
+- [x] Add a reversible systemd-networkd DNS-only override for one supported default-route link (live-tested on Hetzner Ubuntu 26.04)
+- [ ] Confirm reboot and DHCP-renewal persistence of the networkd override on `main` (validated in [#2](https://github.com/dahraf/V4Dns/pull/2))
 - [ ] Improve resolver-manager ownership detection and systemd-networkd diagnostics
 - [ ] resolvconf/openresolv provider
 - [ ] Explicit static `/etc/resolv.conf` provider with immutable-file checks
@@ -28,10 +30,13 @@
 
 ## Phase 3 — Distribution and operations
 
-- [ ] One-line installer that downloads a pinned release and verifies checksums/signature
+- [x] One-line installer that downloads a pinned release and verifies its SHA-256 checksum (`bash <(curl -fsSL https://v4dns.v4hub.store)`)
+- [ ] Verify a release signature in the installer once releases are signed
 - [ ] Upgrade and uninstall commands
-- [ ] Structured logs and machine-readable plan output
-- [ ] Configurable resolver profiles and custom DNS endpoints
+- [ ] Structured logs and machine-readable plan output (`status --json` exists; plan output does not)
+- [x] Custom DNS endpoints on the command line (`--dns-v4`, `--dns-v6`)
+- [ ] Choose Google, Cloudflare, both or custom resolvers from the terminal menu ([#2](https://github.com/dahraf/V4Dns/pull/2))
+- [ ] Responsive terminal review dashboard ([#3](https://github.com/dahraf/V4Dns/pull/3))
 - [ ] Recovery mode and backup inspection
 
 ## Phase 4 — Optional interface

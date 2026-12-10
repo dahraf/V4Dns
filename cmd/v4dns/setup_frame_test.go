@@ -128,3 +128,53 @@ func TestProgressAndEndpointHelpers(t *testing.T) {
 		t.Fatal("long descriptions must wrap")
 	}
 }
+
+func TestSidebarOpensAnotherSection(t *testing.T) {
+	saved := frame.section
+	defer func() { frame.section = saved }()
+	frame.section = sectionInstall
+	value := "install"
+	form := huh.NewForm(huh.NewGroup(huh.NewSelect[string]().Title("Choose DNS resolvers").Options(
+		huh.NewOption("Google", "google"), huh.NewOption("Back", "back")).Value(&value)))
+	var model tea.Model = formScreen{form: form, nav: sectionNav{enabled: true}, width: 110, height: 24}
+	model.Init()
+	model = deliver(model, tea.KeyMsg{Type: tea.KeyTab}, 2)
+	if view := ansi.Strip(model.View()); !strings.Contains(view, "> Install") || !strings.Contains(view, "enter: open") {
+		t.Fatalf("Tab did not focus the sidebar:\n%s", view)
+	}
+	model = deliver(model, tea.KeyMsg{Type: tea.KeyDown}, 2)
+	model = deliver(model, tea.KeyMsg{Type: tea.KeyEnter}, 2)
+	screen := model.(formScreen)
+	if screen.nav.jump != sectionStatus || !screen.done || screen.form.State != huh.StateNormal {
+		t.Fatalf("sidebar Enter must open DNS status without submitting the form: %+v", screen.nav)
+	}
+	if section, ok := sectionAction(navigateTo{screen.nav.jump}); !ok || section != "status" {
+		t.Fatalf("jump mapped to %q", section)
+	}
+
+	plain := formScreen{form: huh.NewForm(huh.NewGroup(huh.NewInput().Title("IPv4 resolvers"))), width: 110, height: 24}
+	plain.Init()
+	if plain.nav.handle(tea.KeyMsg{Type: tea.KeyTab}) {
+		t.Fatal("input forms must keep Tab for their own fields")
+	}
+}
+
+func TestNextInstallAndFailureReports(t *testing.T) {
+	summary := ansi.Strip(nextInstallSummary(setupSettings{
+		DNSv4: "8.8.8.8#dns.google, 1.1.1.1#cloudflare-dns.com", DNSOverTLS: "yes", DNSSEC: "yes", IPv6: "auto",
+		Advanced: map[string]string{"Cache": "no-negative", "Domains": ""},
+	}))
+	for _, want := range []string{"8.8.8.8 (+1)", "DoT yes", "IPv6 auto", "1 advanced option(s)"} {
+		if !strings.Contains(summary, want) {
+			t.Fatalf("summary %q lacks %q", summary, want)
+		}
+	}
+	restored := ansi.Strip(applyFailureReport(errors.New("installation failed and the DNS backup was restored: x"), []string{"Restoring the DNS backup…", "DNS backup restored and verified."}))
+	if !strings.Contains(restored, "✓ The previous DNS configuration was restored") || !strings.Contains(restored, "↺ Restoring the DNS backup") {
+		t.Fatalf("restored failure report:\n%s", restored)
+	}
+	pending := ansi.Strip(applyFailureReport(errors.New("boom\nrecovery pending; run v4dns rollback: x"), nil))
+	if !strings.Contains(pending, "✗ Automatic recovery did not finish") {
+		t.Fatalf("pending failure report:\n%s", pending)
+	}
+}

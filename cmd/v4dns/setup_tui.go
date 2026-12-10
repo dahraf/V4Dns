@@ -54,61 +54,83 @@ func runSetupTUI(ctx context.Context, terminal *os.File, p profile.DNSProfile, i
 		return err
 	}
 	settings := initialSetupSettings(ctx, p, ipv6, restoreExisting)
+	next := ""
 	if reviewNow {
-		frame.section = sectionInstall
-		done, err := installFromTUI(ctx, terminal, version, &settings)
+		next = "review"
+	}
+	for {
+		action := next
+		next = ""
+		if action == "" {
+			frame.section = ""
+			action = "install"
+			if err := runFramedMenu(ctx, terminal, homeOverview(ctx, snapshot, settings), huh.NewGroup(huh.NewSelect[string]().
+				Title("V4Dns menu").Options(
+				huh.NewOption("Install / review DNS configuration", "install"),
+				huh.NewOption("DNS status and live test", "status"),
+				huh.NewOption("Backups and restore", "backups"),
+				huh.NewOption("Advanced settings", "advanced"),
+				huh.NewOption("Exit", "exit"),
+			).Value(&action))); err != nil {
+				if section, ok := sectionAction(err); ok {
+					next = section
+					continue
+				}
+				return err
+			}
+		}
+		done, err := runSetupAction(ctx, terminal, action, snapshot, version, &settings)
+		if section, ok := sectionAction(err); ok {
+			next = section
+			continue
+		}
 		if err != nil || done {
 			return err
 		}
 	}
-	for {
-		frame.section = ""
-		action := "install"
-		if err := runFramedForm(ctx, terminal, homeOverview(ctx, snapshot), huh.NewGroup(huh.NewSelect[string]().
-			Title("V4Dns menu").Options(
-			huh.NewOption("Install / review DNS configuration", "install"),
-			huh.NewOption("Backups and restore", "backups"),
-			huh.NewOption("Advanced settings", "advanced"),
-			huh.NewOption("DNS status and live test", "status"),
-			huh.NewOption("Exit", "exit"),
-		).Value(&action))); err != nil {
-			return err
-		}
-		switch action {
-		case "install":
-			frame.section = sectionInstall
-			selected, err := selectInstallResolvers(ctx, terminal, &settings)
-			if err != nil {
-				return err
-			}
-			if !selected {
-				continue
-			}
-			done, err := installFromTUI(ctx, terminal, version, &settings)
-			if err != nil || done {
-				return err
-			}
-		case "backups":
-			if err := restoreFromTUI(ctx, terminal); err != nil {
-				return err
-			}
-		case "advanced":
-			if err := advancedTUI(ctx, terminal, version, &settings); err != nil {
-				return err
-			}
-		case "status":
-			if err := statusFromTUI(ctx, terminal, snapshot); err != nil {
-				return err
-			}
-		case "exit":
-			return nil
-		}
+}
+
+// sectionAction maps a sidebar jump to the menu action that opens it.
+func sectionAction(err error) (string, bool) {
+	var jump navigateTo
+	if !errors.As(err, &jump) {
+		return "", false
 	}
+	switch jump.section {
+	case sectionStatus:
+		return "status", true
+	case sectionBackups:
+		return "backups", true
+	case sectionAdvanced:
+		return "advanced", true
+	}
+	return "install", true
+}
+
+func runSetupAction(ctx context.Context, terminal *os.File, action string, snapshot system.Snapshot, version int, settings *setupSettings) (bool, error) {
+	switch action {
+	case "review":
+		return installFromTUI(ctx, terminal, version, settings)
+	case "install":
+		frame.section = sectionInstall
+		selected, err := selectInstallResolvers(ctx, terminal, settings)
+		if err != nil || !selected {
+			return false, err
+		}
+		return installFromTUI(ctx, terminal, version, settings)
+	case "backups":
+		return false, restoreFromTUI(ctx, terminal)
+	case "advanced":
+		return false, advancedTUI(ctx, terminal, version, settings)
+	case "status":
+		return false, statusFromTUI(ctx, terminal, snapshot)
+	}
+	return true, nil
 }
 
 // homeOverview summarises the live DNS state above the main menu without
 // running a network lookup, so the menu opens quickly.
-func homeOverview(ctx context.Context, snapshot system.Snapshot) string {
+func homeOverview(ctx context.Context, snapshot system.Snapshot, settings setupSettings) string {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	servers := strings.Join(snapshot.ResolvConfServers, " ")
@@ -130,10 +152,29 @@ func homeOverview(ctx context.Context, snapshot system.Snapshot) string {
 			}
 		}
 	}
-	return fmt.Sprintf("%-13s %s\n%-13s DoT %s · DNSSEC %s\n%-13s %s",
+	return fmt.Sprintf("%-13s %s\n%-13s DoT %s · DNSSEC %s\n%-13s %s\n\n%s",
 		"Current DNS", valueOr(dashboardResolverSummary(servers), "none listed"),
 		"Security", securityValue(tls), securityValue(dnssec),
-		"Active backup", backup)
+		"Active backup", backup, nextInstallSummary(settings))
+}
+
+// nextInstallSummary shows what Install will propose, including settings
+// changed under Advanced, before anything is reviewed.
+func nextInstallSummary(settings setupSettings) string {
+	servers := strings.TrimSpace(strings.ReplaceAll(settings.DNSv4+" "+settings.DNSv6, ",", " "))
+	line := fmt.Sprintf("%-13s %s · DoT %s · DNSSEC %s · IPv6 %s",
+		"Next install", valueOr(dashboardResolverSummary(servers), "current resolvers"),
+		settings.DNSOverTLS, settings.DNSSEC, settings.IPv6)
+	changed := 0
+	for _, value := range settings.Advanced {
+		if value != "" {
+			changed++
+		}
+	}
+	if changed > 0 {
+		line += fmt.Sprintf(" · %d advanced option(s)", changed)
+	}
+	return dashboardMuted.Render(line)
 }
 
 func securityValue(value string) string {
@@ -257,7 +298,7 @@ func installFromTUI(ctx context.Context, terminal *os.File, version int, setting
 			fmt.Fprintf(&preface, "\n%s", probes.String())
 		}
 		fmt.Fprintf(&preface, "\n%s", details.String())
-		if err := runFramedForm(ctx, terminal, preface.String(), huh.NewGroup(huh.NewSelect[string]().
+		if err := runFramedMenu(ctx, terminal, preface.String(), huh.NewGroup(huh.NewSelect[string]().
 			Title(title).Description(wrapDescription(description)).Options(choices...).Value(&action))); err != nil {
 			return false, err
 		}
@@ -309,7 +350,11 @@ func applyFromTUI(ctx context.Context, terminal *os.File, snapshot system.Snapsh
 		fmt.Fprintln(&frame.epilogue, "  "+line)
 	}
 	if err != nil {
-		return false, err
+		// Stay in the frame long enough to say what state the server is in.
+		if showErr := showFramedOutcome(ctx, terminal, "DNS change failed", applyFailureReport(err, log)); showErr != nil {
+			return true, errors.Join(err, showErr)
+		}
+		return true, err
 	}
 	executable, err := os.Executable()
 	if err != nil {
@@ -325,7 +370,7 @@ func applyFromTUI(ctx context.Context, terminal *os.File, snapshot system.Snapsh
 	frame.flash("DNS applied and verified", false)
 	for {
 		next := "done"
-		err := runFramedForm(ctx, terminal, result.String(), huh.NewGroup(huh.NewSelect[string]().Title("Installation complete").Options(
+		err := runFramedMenu(ctx, terminal, result.String(), huh.NewGroup(huh.NewSelect[string]().Title("Installation complete").Options(
 			huh.NewOption("Done", "done"),
 			huh.NewOption("Test live DNS again", "test"),
 			huh.NewOption("View installation log", "log"),
@@ -389,7 +434,7 @@ func restoreFromTUI(ctx context.Context, terminal *os.File) error {
 		choices = append(choices, huh.NewOption("View newest installation log", "log"))
 	}
 	action := "back"
-	if err := runFramedForm(ctx, terminal, listing.String(), huh.NewGroup(huh.NewSelect[string]().
+	if err := runFramedMenu(ctx, terminal, listing.String(), huh.NewGroup(huh.NewSelect[string]().
 		Title("V4Dns backups").Description(wrapDescription(description)).Options(choices...).Value(&action))); err != nil {
 		return err
 	}
@@ -443,7 +488,7 @@ func advancedTUI(ctx context.Context, terminal *os.File, version int, settings *
 	frame.section = sectionAdvanced
 	for {
 		action := "back"
-		if err := runTUIForm(ctx, terminal, huh.NewGroup(huh.NewSelect[string]().Title("Advanced settings").Options(
+		if err := runFramedMenu(ctx, terminal, nextInstallSummary(*settings), huh.NewGroup(huh.NewSelect[string]().Title("Advanced settings").Options(
 			huh.NewOption("Back to V4Dns menu", "back"),
 			huh.NewOption("Edit resolvers, DoT, DNSSEC and IPv6", "dns"),
 			huh.NewOption("Advanced resolved.conf settings", "resolved"),
@@ -455,10 +500,12 @@ func advancedTUI(ctx context.Context, terminal *os.File, version int, settings *
 			if err := editTUISettings(ctx, terminal, settings); err != nil {
 				return err
 			}
+			frame.flash("Saved for the next install. Open Install to review and apply.", false)
 		case "resolved":
 			if err := editTUIAdvanced(ctx, terminal, version, settings); err != nil {
 				return err
 			}
+			frame.flash("Saved for the next install. Open Install to review and apply.", false)
 		default:
 			return nil
 		}
@@ -590,4 +637,29 @@ func editTUIAdvanced(ctx context.Context, terminal *os.File, version int, settin
 			break
 		}
 	}
+}
+
+// applyFailureReport explains the outcome of a failed apply before the
+// error is returned and the session ends.
+func applyFailureReport(err error, log []string) string {
+	var report strings.Builder
+	message := err.Error()
+	switch {
+	case strings.Contains(message, "recovery pending"):
+		fmt.Fprintln(&report, frameFail.Render("✗ ")+"Automatic recovery did not finish. Open Backups and restore, or run v4dns rollback.")
+	case strings.Contains(message, "DNS backup was restored"):
+		fmt.Fprintln(&report, frameOK.Render("✓ ")+"The previous DNS configuration was restored and verified. No change is active.")
+	default:
+		fmt.Fprintln(&report, frameFail.Render("✗ ")+"The change stopped before completion. Check the steps below, then DNS status.")
+	}
+	fmt.Fprintf(&report, "\n%s\n", dashboardAccent.Render("Error"))
+	fmt.Fprintf(&report, "  %s\n", message)
+	if len(log) > 0 {
+		fmt.Fprintf(&report, "\n%s\n", dashboardAccent.Render("Steps"))
+		for _, line := range log {
+			fmt.Fprintln(&report, "  "+progressLine(line))
+		}
+	}
+	fmt.Fprintln(&report, "\n"+dashboardMuted.Render("Press Enter to close. The steps are also printed after exit."))
+	return report.String()
 }

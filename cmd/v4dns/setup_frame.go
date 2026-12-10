@@ -111,6 +111,12 @@ func frameBodyHeight(width, height int) int {
 }
 
 func (f *tuiFrame) render(width, height int, body, hint string) string {
+	return f.renderFocus(width, height, body, hint, -1)
+}
+
+// renderFocus draws the frame; focus is the index of the section that has
+// keyboard focus in the sidebar or tabs, or -1.
+func (f *tuiFrame) renderFocus(width, height int, body, hint string, focus int) string {
 	width, height = frameSize(width, height)
 	header := dashboardAccent.Render("V4Dns")
 	if f.host != "" {
@@ -127,7 +133,7 @@ func (f *tuiFrame) render(width, height int, body, hint string) string {
 	var lines []string
 	lines = append(lines, header, "")
 	if width >= dashboardWide {
-		nav := append([]string{dashboardMuted.Render("SERVER DNS"), ""}, f.navItems()...)
+		nav := append([]string{dashboardMuted.Render("SERVER DNS"), ""}, f.navItems(focus)...)
 		for i, line := range bodyLines {
 			left := ""
 			if i < len(nav) {
@@ -136,7 +142,7 @@ func (f *tuiFrame) render(width, height int, body, hint string) string {
 			lines = append(lines, lipgloss.NewStyle().Width(frameSidebar).Render(ansi.Truncate(left, frameSidebar-1, ""))+line)
 		}
 	} else {
-		lines = append(lines, f.tabs(width), "")
+		lines = append(lines, f.tabs(width, focus), "")
 		lines = append(lines, bodyLines...)
 	}
 	lines = append(lines, "", dashboardMuted.Render(hint))
@@ -146,10 +152,12 @@ func (f *tuiFrame) render(width, height int, body, hint string) string {
 	return strings.Join(lines, "\n")
 }
 
-func (f *tuiFrame) navItems() []string {
+func (f *tuiFrame) navItems(focus int) []string {
 	var items []string
-	for _, page := range dashboardPages {
-		if page == f.section {
+	for i, page := range dashboardPages {
+		if i == focus {
+			items = append(items, dashboardFocus.Render("> "+page))
+		} else if page == f.section {
 			items = append(items, dashboardAccent.Render("▸ "+page))
 		} else {
 			items = append(items, "  "+page)
@@ -158,20 +166,94 @@ func (f *tuiFrame) navItems() []string {
 	return items
 }
 
-func (f *tuiFrame) tabs(width int) string {
+func (f *tuiFrame) tabs(width, focus int) string {
 	var items []string
-	for _, page := range dashboardPages {
-		if page == f.section {
+	for i, page := range dashboardPages {
+		if i == focus {
+			items = append(items, dashboardFocus.Render("> "+page))
+		} else if focus < 0 && page == f.section {
 			items = append(items, dashboardFocus.Render(page))
 		} else {
 			items = append(items, dashboardMuted.Render(page))
 		}
 	}
 	line := strings.Join(items, "  ")
-	if ansi.StringWidth(line) > width && f.section != "" {
-		return dashboardFocus.Render(f.section)
+	if ansi.StringWidth(line) > width {
+		if focus >= 0 {
+			return dashboardFocus.Render("> " + dashboardPages[focus])
+		}
+		if f.section != "" {
+			return dashboardFocus.Render(f.section)
+		}
 	}
 	return line
+}
+
+// navigateTo asks the setup loop to open another section. It travels up as
+// an error so every step unwinds without applying anything.
+type navigateTo struct{ section string }
+
+func (n navigateTo) Error() string { return "open " + n.section }
+
+// sectionNav lets Tab move focus to the sidebar (or tabs) and Enter open a
+// section. It is only used on menu screens, where Tab has no other role.
+type sectionNav struct {
+	enabled bool
+	focused bool
+	index   int
+	jump    string
+}
+
+func (n *sectionNav) focus() int {
+	if n.enabled && n.focused {
+		return n.index
+	}
+	return -1
+}
+
+// handle returns true when the key belonged to the section navigation.
+func (n *sectionNav) handle(message tea.Msg) bool {
+	key, ok := message.(tea.KeyMsg)
+	if !n.enabled || !ok {
+		return false
+	}
+	switch key.String() {
+	case "tab", "shift+tab":
+		n.focused = !n.focused
+		n.index = 0
+		for i, page := range dashboardPages {
+			if page == frame.section {
+				n.index = i
+			}
+		}
+		return true
+	}
+	if !n.focused {
+		return false
+	}
+	switch key.String() {
+	case "up", "left", "k", "h":
+		n.index = max(0, n.index-1)
+	case "down", "right", "j", "l":
+		n.index = min(len(dashboardPages)-1, n.index+1)
+	case "enter":
+		n.jump = dashboardPages[n.index]
+	case "esc":
+		n.focused = false
+	case "ctrl+c":
+		return false
+	}
+	return true
+}
+
+func (n *sectionNav) hint(base string) string {
+	switch {
+	case !n.enabled:
+		return base
+	case n.focused:
+		return "↑↓ section  enter: open  tab: back to page"
+	}
+	return "tab: sections  " + base
 }
 
 func noticeLine(notice string, failed bool) string {
@@ -218,6 +300,7 @@ func runFrameProgram(ctx context.Context, terminal *os.File, model tea.Model) (t
 // such as a status table above the form and is clipped to fit.
 type formScreen struct {
 	form    *huh.Form
+	nav     sectionNav
 	preface string
 	notice  string
 	failed  bool
@@ -236,6 +319,13 @@ func (m formScreen) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		// the field border, so descriptions are wrapped by wrapDescription
 		// and the frame truncates anything wider than the body.
 		m.width, m.height = size.Width, size.Height
+		return m, nil
+	}
+	if m.nav.handle(message) {
+		if m.nav.jump != "" {
+			m.done = true
+			return m, tea.Quit
+		}
 		return m, nil
 	}
 	model, command := m.form.Update(message)
@@ -271,18 +361,30 @@ func (m formScreen) View() string {
 		}
 	}
 	parts = append(parts, formView)
-	return frame.render(width, height, strings.Join(parts, "\n"), "ctrl+c: exit")
+	return frame.renderFocus(width, height, strings.Join(parts, "\n"), m.nav.hint("ctrl+c: exit"), m.nav.focus())
+}
+
+// runFramedMenu shows a menu whose sidebar can open other sections.
+func runFramedMenu(ctx context.Context, terminal *os.File, preface string, group *huh.Group) error {
+	return runFramedScreen(ctx, terminal, preface, true, group)
 }
 
 func runFramedForm(ctx context.Context, terminal *os.File, preface string, groups ...*huh.Group) error {
+	return runFramedScreen(ctx, terminal, preface, false, groups...)
+}
+
+func runFramedScreen(ctx context.Context, terminal *os.File, preface string, navigable bool, groups ...*huh.Group) error {
 	theme := huh.ThemeCharm()
 	theme.Focused.Description = theme.Focused.UnselectedOption
 	form := huh.NewForm(groups...).WithTheme(theme).WithShowHelp(true)
 	width, height := terminalSize(terminal)
 	notice, failed := frame.takeNotice()
-	result, err := runFrameProgram(ctx, terminal, formScreen{form: form, preface: preface, notice: notice, failed: failed, width: width, height: height})
+	result, err := runFrameProgram(ctx, terminal, formScreen{form: form, nav: sectionNav{enabled: navigable}, preface: preface, notice: notice, failed: failed, width: width, height: height})
 	if err != nil {
 		return err
+	}
+	if jump := result.(formScreen).nav.jump; jump != "" {
+		return navigateTo{jump}
 	}
 	if result.(formScreen).form.State == huh.StateAborted {
 		return huh.ErrUserAborted
@@ -298,6 +400,7 @@ func wrapDescription(text string) string {
 
 // textScreen is a scrollable read-only page.
 type textScreen struct {
+	nav      sectionNav
 	title    string
 	text     string
 	width    int
@@ -307,8 +410,8 @@ type textScreen struct {
 	canRerun bool
 }
 
-func newTextScreen(title, text string, width, height int, canRerun bool) textScreen {
-	m := textScreen{title: title, text: text, canRerun: canRerun}
+func newTextScreen(title, text string, width, height int, canRerun, navigable bool) textScreen {
+	m := textScreen{nav: sectionNav{enabled: navigable}, title: title, text: text, canRerun: canRerun}
 	m.resize(width, height)
 	return m
 }
@@ -317,7 +420,7 @@ func (m *textScreen) resize(width, height int) {
 	m.width, m.height = width, height
 	width, height = frameSize(width, height)
 	m.viewport = viewport.New(frameBodyWidth(width)-1, max(1, frameBodyHeight(width, height)-2))
-	m.viewport.SetContent(ansi.Hardwrap(m.text, frameBodyWidth(width)-1, true))
+	m.viewport.SetContent(ansi.Wrap(m.text, frameBodyWidth(width)-1, ""))
 }
 
 func (m textScreen) Init() tea.Cmd { return tea.ClearScreen }
@@ -328,6 +431,12 @@ func (m textScreen) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		m.resize(msg.Width, msg.Height)
 		return m, nil
 	case tea.KeyMsg:
+		if m.nav.handle(msg) {
+			if m.nav.jump != "" {
+				return m, tea.Quit
+			}
+			return m, nil
+		}
 		switch msg.String() {
 		case "ctrl+c", "q", "esc", "enter", "b", "backspace":
 			return m, tea.Quit
@@ -346,18 +455,35 @@ func (m textScreen) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 func (m textScreen) View() string {
 	width, height := frameSize(m.width, m.height)
 	hint := "↑↓ scroll  enter: back"
+	if !m.nav.enabled {
+		hint = "↑↓ scroll  enter: close"
+	}
 	if m.canRerun {
 		hint += "  r: test again"
 	}
-	return frame.render(width, height, frameTitle.Render(m.title)+"\n\n"+m.viewport.View(), hint)
+	return frame.renderFocus(width, height, frameTitle.Render(m.title)+"\n\n"+m.viewport.View(), m.nav.hint(hint), m.nav.focus())
 }
 
 // showFramedText returns true when the person asked to run the page again.
 func showFramedText(ctx context.Context, terminal *os.File, title, text string, canRerun bool) (bool, error) {
-	width, height := terminalSize(terminal)
-	result, err := runFrameProgram(ctx, terminal, newTextScreen(title, text, width, height, canRerun))
+	return showTextScreen(ctx, terminal, newTextScreen(title, text, 0, 0, canRerun, true))
+}
+
+// showFramedOutcome shows a final result that must be read before the
+// session ends, so it offers no navigation.
+func showFramedOutcome(ctx context.Context, terminal *os.File, title, text string) error {
+	_, err := showTextScreen(ctx, terminal, newTextScreen(title, text, 0, 0, false, false))
+	return err
+}
+
+func showTextScreen(ctx context.Context, terminal *os.File, screen textScreen) (bool, error) {
+	screen.resize(terminalSize(terminal))
+	result, err := runFrameProgram(ctx, terminal, screen)
 	if err != nil {
 		return false, err
+	}
+	if jump := result.(textScreen).nav.jump; jump != "" {
+		return false, navigateTo{jump}
 	}
 	return result.(textScreen).refresh, nil
 }
@@ -416,7 +542,7 @@ func (m taskScreen) View() string {
 func progressLine(message string) string {
 	lower := strings.ToLower(message)
 	switch {
-	case strings.Contains(lower, "fail") || strings.Contains(lower, "error") || strings.Contains(lower, "timed out"):
+	case strings.Contains(lower, "fail") || strings.Contains(lower, "error") || strings.Contains(lower, "timed out") || strings.Contains(lower, "pending") || strings.Contains(lower, "could not"):
 		return frameFail.Render("✗ ") + message
 	case strings.Contains(lower, "restor") || strings.Contains(lower, "rollback") || strings.Contains(lower, "retry"):
 		return frameWarn.Render("↺ ") + message

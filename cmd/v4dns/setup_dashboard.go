@@ -135,7 +135,7 @@ func (m *reviewDashboard) resize() {
 	}
 	m.viewport.Width = width
 	m.viewport.Height = max(1, m.height-5)
-	m.viewport.SetContent(ansi.Hardwrap(ansi.Strip(m.review.details), width, true))
+	m.viewport.SetContent(ansi.Wrap(ansi.Strip(m.review.details), width, ""))
 }
 
 func (m reviewDashboard) View() string {

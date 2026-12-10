@@ -12,10 +12,10 @@
 bash <(curl -fsSL https://v4dns.v4hub.store)
 ```
 
-The short link installs the `v0.1.0` preview. The [server runbook](docs/server-runbook.md#install-a-packaged-release) includes a direct GitHub download. To build from source, download the pinned checkout on a server with Git.
+The short link installs the `v0.1.0` preview. The [server runbook](docs/server-runbook.md#install-a-packaged-release) includes a direct GitHub download. To build from source, download the `v0.1.0` tag on a server with Git.
 
 ```bash
-git clone --branch fix/resolved-apply-safety https://github.com/dahraf/V4Dns.git && git -C V4Dns switch --detach 807775f5d65d29707d7ef09d3888c35d9ff2ec3d
+git clone --branch v0.1.0 --depth 1 https://github.com/dahraf/V4Dns.git
 ```
 
 Open the terminal menu when you're ready, with this one command:
@@ -101,10 +101,10 @@ Run `go test ./...` and `go vet ./...`. See the [architecture](docs/architecture
 bash <(curl -fsSL https://v4dns.v4hub.store)
 ```
 
-لینک کوتاه نسخهٔ آزمایشی `v0.1.0` را نصب می‌کند. دستور دانلود مستقیم از GitHub در [راهنمای سرور](docs/server-runbook.md#install-a-packaged-release) آمده است. برای ساخت از کد منبع، نسخهٔ مشخص‌شده را روی سروری که Git دارد دانلود کن.
+لینک کوتاه نسخهٔ آزمایشی `v0.1.0` را نصب می‌کند. دستور دانلود مستقیم از GitHub در [راهنمای سرور](docs/server-runbook.md#install-a-packaged-release) آمده است. برای ساخت از کد منبع، تگ `v0.1.0` را روی سروری که Git دارد دانلود کن.
 
 ```bash
-git clone --branch fix/resolved-apply-safety https://github.com/dahraf/V4Dns.git && git -C V4Dns switch --detach 807775f5d65d29707d7ef09d3888c35d9ff2ec3d
+git clone --branch v0.1.0 --depth 1 https://github.com/dahraf/V4Dns.git
 ```
 
 وقتی خودت آماده بودی، با همین یک خط منو را باز کن:
